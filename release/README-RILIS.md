@@ -1,34 +1,41 @@
-# INS Terminal v1.13 — catatan rilis
+# INS Terminal — catatan rilis
 
-- APK: `INS-terminal-v1.13.apk` (25,5 MB, arm64-v8a + armeabi-v7a)
-- versionCode 13 / versionName 1.13, minSdk 24, targetSdk 36
-- Ditandatangani v1 + v2 + v3 → `apksigner verify --min-sdk-version 21` = Verifies
-- SHA-256: `b8a958f8b0a89eb0c60e2f9a25ea45bf4f60aaa56368b80584172a37b9523884`
-- Release: https://github.com/INsITdeveloper/INS-terminal/releases/tag/v1.13
+## v1.15 (terbaru) — perbaikan bug
+- APK: `INS-terminal-v1.15.apk` (25,58 MB), versionCode 15
+- SHA-256: `1d31a8541f0d3532780adedde420d3b2f03ecdd148f7a9d2e8c3c3bad81fd4d3`
+- Sertifikat SHA-256: `d4d405a6a9d1d802de9f1b621cb49b2fb8564b043eb96db9c7c60429eddd172e`
+- https://github.com/INsITdeveloper/INS-terminal/releases/tag/v1.15
 
-## Desain v1.13
+### Yang diperbaiki
+1. **Force close** — semua `startActivity` lewat `SafeIntents`; `init` ViewModel dibungkus
+   per-langkah; auto-apply script tweak saat app dibuka dihapus (penyebab FC utama).
+2. **Izin 1 klik** — dialog Android asli (notifikasi + media) + dialog "akses semua file",
+   bukan dilempar ke daftar Setelan.
+3. **ADB auto muncul** — tab Tweaks dibuka → alur pairing langsung ditawarkan (sekali/sesi).
+4. **Output jujur** — banner tidak lagi klaim "Octa-Core 3.36 GHz / INS-ZSH / Node v20".
+
+## Kunci tanda tangan (PENTING)
+
+Satu kunci dipakai untuk semua rilis mulai v1.13:
+
+| Item | Nilai |
+|---|---|
+| File | `/home/user/keystore.jks` (+ `backup/keystore.jks`, `backup/keystore.b64`) |
+| Secret GitHub | `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` |
+| Alias | `upload` |
+| Sertifikat SHA-256 | `d4d405a6a9d1d802de9f1b621cb49b2fb8564b043eb96db9c7c60429eddd172e` |
+| Masa berlaku | s/d 2056 |
+
+**v1.13 → v1.15 bisa langsung update tanpa uninstall** (cert sama, sudah diverifikasi
+`apksigner`). Pengguna v1.12 ke bawah harus uninstall sekali karena kunci v1.12 hilang.
+
+## Token desain
 
 | Token | Nilai |
 |---|---|
 | Latar | `#1B1B1B` |
-| Permukaan kartu | `#232323` |
+| Kartu | `#232323` |
 | Garis | `#2E2E2E` |
-| Teks utama | `#F1F1F1` |
-| Teks sekunder | `#9A9A9A` |
-| Aksen tunggal (hijau kebiruan) | `#7FE0B2` |
-| Font UI | Lexend (bundled) |
-| Font angka/terminal | JetBrains Mono (bundled) |
-
-Larangan gaya yang diterapkan: tanpa gradien neon, tanpa border ganda, tanpa chip
-"HYPERBOOST/OEM DEFAULT", tanpa angka telemetri palsu.
-
-## Signing
-
-Keystore rilis (PKCS12, alias `upload`) diarsipkan di:
-1. Secret GitHub `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`
-2. `/home/user/keystore.jks` + `/home/user/backup/` (workspace, TIDAK di-commit)
-
-Sertifikat v1.13 berbeda dari v1.11/v1.12 → uninstall dulu versi lama.
-
-GitHub Actions untuk akun ini masih dinonaktifkan, jadi build dilakukan lokal
-(Gradle 9.3.1 + AGP 9.1.1 + build-tools 36.0.0).
+| Teks | `#F1F1F1` / `#9A9A9A` |
+| Aksen (hijau kebiruan) | `#7FE0B2` |
+| Font | Lexend (UI) + JetBrains Mono (angka) |
