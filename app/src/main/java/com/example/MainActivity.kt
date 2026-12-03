@@ -19,17 +19,63 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        /** Activity terakhir yang hidup, dipakai untuk membuka dialog izin dari ViewModel. */
+        @Volatile
+        var current: MainActivity? = null
+            private set
+
+        private const val REQ_ALL_FILES = 3001
+    }
+
+    private val permissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.checkStoragePermission()
+    }
+
+    /**
+     * Dipanggil dari ViewModel/Composable. Membuka DIALOG izin langsung di aplikasi;
+     * kalau OS menolak (OEM tertentu), baru jatuh ke layar Setelan.
+     */
+    fun requestAllFilesAccessFlow() {
+        val ok = com.example.system.SafeIntents.requestAllFilesAccess(this, REQ_ALL_FILES)
+        if (!ok) {
+            com.example.system.StorageAccessEngine.openAllFilesAccessSettings(this)
+        }
+    }
+
+    fun requestRuntimePermissions() {
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            addAll(com.example.system.StorageAccessEngine.runtimeMediaPermissions())
+        }.distinct().toTypedArray()
+        try {
+            permissionLauncher.launch(wanted)
+        } catch (_: Exception) {
+            com.example.system.SafeIntents.requestPermissions(this, wanted, 1002)
+        }
+    }
+
     private val viewModel: InsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        current = this
         enableEdgeToEdge()
         window.setFlags(
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         )
-        requestNotificationPermissionIfNeeded()
-        observeDisplayRefreshRate()
+        try {
+            requestNotificationPermissionIfNeeded()
+        } catch (_: Exception) {}
+        try {
+            observeDisplayRefreshRate()
+        } catch (_: Exception) {}
         setContent {
             MyApplicationTheme {
                 Surface(
@@ -40,6 +86,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -90,6 +141,13 @@ class MainActivity : ComponentActivity() {
             if (!granted) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
             }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_ALL_FILES) {
+            viewModel.checkStoragePermission()
         }
     }
 

@@ -194,7 +194,7 @@ class AppFloatingLauncherEngine private constructor(private val context: Context
         }
 
         val started = try {
-            context.startActivity(intent, options.toBundle())
+            SafeIntents.launch(context, intent)
             true
         } catch (e: Exception) {
             Log.w(TAG, "startActivity standard failed: ${e.message}, mencoba fallback shell...")

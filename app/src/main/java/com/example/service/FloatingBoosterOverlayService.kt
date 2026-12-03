@@ -1,5 +1,7 @@
 package com.example.service
 
+import com.example.system.SafeIntents
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -73,7 +75,7 @@ class FloatingBoosterOverlayService : Service() {
                 ).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
-                context.startActivity(intent)
+                SafeIntents.launch(context, intent)
             }
         }
 

@@ -52,22 +52,23 @@ data class TerminalSession(
 )
 
 data class TelemetryState(
-    val cpuUsagePercent: Int = 18,
+    // -1 / NaN = "belum diukur", bukan angka palsu. UI menampilkannya sebagai "—".
+    val cpuUsagePercent: Int = -1,
     val cpuCores: List<RealtimeCoreTelemetry> = emptyList(),
-    val ramUsedMb: Long = 3420L,
-    val ramTotalMb: Long = 8192L,
-    val ramUsagePercent: Int = 42,
-    val zramUsedMb: Long = 1240L,
-    val zramTotalMb: Long = 4096L,
-    val cpuTempC: Float = 37.2f,
-    val batteryPercent: Int = 88,
-    val batteryVoltageMv: Int = 4210,
-    val batteryTempC: Float = 34.5f,
+    val ramUsedMb: Long = -1L,
+    val ramTotalMb: Long = -1L,
+    val ramUsagePercent: Int = -1,
+    val zramUsedMb: Long = -1L,
+    val zramTotalMb: Long = -1L,
+    val cpuTempC: Float = Float.NaN,
+    val batteryPercent: Int = -1,
+    val batteryVoltageMv: Int = -1,
+    val batteryTempC: Float = Float.NaN,
     val isCharging: Boolean = false,
-    val networkRxKbps: Float = 142.5f,
-    val networkTxKbps: Float = 48.2f,
-    val maxDisplayRefreshRateHz: Int = 120,
-    val activeFps: Int = 120,
+    val networkRxKbps: Float = -1f,
+    val networkTxKbps: Float = -1f,
+    val maxDisplayRefreshRateHz: Int = -1,
+    val activeFps: Int = -1,
     val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
     val hardwareSoc: String = Build.HARDWARE,
     val androidVersion: String = "Android ${Build.VERSION.RELEASE}",
@@ -330,23 +331,22 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
         dbNpmPackages = repository.npmPackages.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
         dbSymlinks = repository.symlinks.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-        seedInitialData()
-        startTelemetryLoop()
-        startPrivilegePolling()
-        startAutoCacheClearDaemon()
-        refreshInstalledApps()
+        // Setiap langkah dibungkus sendiri-sendiri: satu fitur yang gagal di HP
+        // tertentu tidak boleh menjatuhkan seluruh aplikasi (force close saat buka).
+        runCatching { seedInitialData() }
+        runCatching { startTelemetryLoop() }
+        runCatching { startPrivilegePolling() }
+        runCatching { startAutoCacheClearDaemon() }
+        runCatching { refreshInstalledApps() }
 
-        // 🧹 PERBAIKAN TAMPILAN: buang sisa tweak setprop debug.* berbahaya dari versi
-        // lama (penyebab layar hitam + garis-garis). Dijalankan tiap app dibuka.
-        repairDisplayTweaks()
+        // Jangan auto-apply tweak tampilan/sinyal dari dalam init. Dulu init memanggil
+        // script ber-privilege setiap kali app dibuka -> di HP tanpa root/ADB ini
+        // memicu timeout & crash. Sekarang cuma dijalankan kalau user menekan tombol.
 
-        // Auto-aktifkan penguat sinyal + carrier saat app dibuka, supaya tidak perlu
-        // tekan tombol manual tiap kali (nyaman & stabil). Bisa dimatikan kapan saja
-        // lewat tombol STOP di kartu Penguat Sinyal, atau lewat tile "INS Boost".
-        applyUltraSignalAndCinemaBoost()
-
-        if (_perfState.value.isAutoCacheClearDaemonActive) {
-            AutoCacheCleanerService.start(application, _perfState.value.autoCacheClearIntervalSec)
+        runCatching {
+            if (_perfState.value.isAutoCacheClearDaemonActive) {
+                AutoCacheCleanerService.start(application, _perfState.value.autoCacheClearIntervalSec)
+            }
         }
     }
 
@@ -1938,12 +1938,34 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
      * lalu meminta kode lewat notifikasi (inline reply).
      */
     fun startAdbAutoPairing() {
-        val app = getApplication<Application>()
-        com.example.service.AdbPairingService.start(app)
-        _adbAutoPairingActive.value = true
-        _adbStatusMessage.value =
-            "Mencari port pairing otomatis... Setelah muncul notifikasi, tarik ke bawah, ketik 6 digit kode, lalu KIRIM KODE."
-        logSystemAction("🪄 Pairing otomatis (ala Shizuku) dimulai — mencari pairing service via mDNS.")
+        maybeAutoStartAdbPairing(reason = "tombol Pair otomatis")
+    }
+
+    /**
+     * Munculkan alur pairing tanpa harus menekan tombol apa pun.
+     *
+     * Dulu user harus cari sendiri kartu ADB lalu menekan "Pair otomatis".
+     * Sekarang: begitu tab Tweaks dibuka (atau onboarding selesai) dan HP belum
+     * punya akses ADB/root, alur pairing langsung ditawarkan.
+     */
+    private var adbAutoPrompted = false
+
+    fun maybeAutoStartAdbPairing(reason: String = "manual") {
+        val st = privilegeStatus.value
+        if (st.isRooted || st.isShizukuAvailable || st.isAdbConnected) return
+        if (_adbAutoPairingActive.value) return
+        // Hanya sekali otomatis per sesi; user tetap bisa memulai manual.
+        if (reason != "manual") {
+            if (adbAutoPrompted) return
+            adbAutoPrompted = true
+        }
+        runCatching {
+            com.example.service.AdbPairingService.start(getApplication())
+            _adbAutoPairingActive.value = true
+            _adbStatusMessage.value =
+                "Mencari port pairing otomatis... Setelah muncul notifikasi, tarik ke bawah, ketik 6 digit kode, lalu KIRIM KODE."
+            logSystemAction("🪄 Alur pairing ADB dibuka otomatis ($reason).")
+        }
     }
 
     fun stopAdbAutoPairing() {
@@ -1964,14 +1986,9 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             ),
             android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
         )
-        for (intent in candidates) {
-            try {
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                app.startActivity(intent)
-                logSystemAction("Membuka layar Wireless Debugging / Opsi Pengembang.")
-                return
-            } catch (_: Exception) {
-            }
+        if (com.example.system.SafeIntents.launchAny(app, candidates)) {
+            logSystemAction("Membuka layar Wireless Debugging / Opsi Pengembang.")
+            return
         }
         _adbStatusMessage.value =
             "Tidak bisa membuka otomatis. Buka manual: Setelan → Sistem → Opsi pengembang → Penelusuran nirkabel."
@@ -2432,7 +2449,24 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestStoragePermission() {
         _isStorageModalOpen.value = true
-        StorageAccessEngine.requestStorageAccess(getApplication())
+        // Utamakan dialog langsung di aplikasi (Activity hidup), baru fallback Setelan.
+        val activity = com.example.MainActivity.current
+        if (activity != null) {
+            activity.requestAllFilesAccessFlow()
+        } else {
+            StorageAccessEngine.requestStorageAccess(getApplication())
+        }
+        checkStoragePermission()
+    }
+
+    /** Minta izin runtime (notifikasi + media) lewat dialog Activity. */
+    fun requestEssentialRuntimePermissions() {
+        val activity = com.example.MainActivity.current
+        if (activity != null) {
+            activity.requestRuntimePermissions()
+        } else {
+            StorageAccessEngine.requestStorageAccess(getApplication())
+        }
         checkStoragePermission()
     }
 

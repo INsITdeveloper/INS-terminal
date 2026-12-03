@@ -106,7 +106,7 @@ class SignalLockerEngine private constructor(private val context: Context) {
         for (intent in candidates) {
             try {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
+                SafeIntents.launch(context, intent)
                 return Pair(true, "Menu Radio Info berhasil dibuka! Silakan pilih 'LTE only' atau 'NR only' di bagian 'Set Preferred Network Type'.")
             } catch (_: Exception) {
 
@@ -118,7 +118,7 @@ class SignalLockerEngine private constructor(private val context: Context) {
                 data = Uri.parse("tel:*%23*%234636%23*%23*")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(dialIntent)
+            SafeIntents.launch(context, dialIntent)
             return Pair(true, "Membuka dialer telepon dengan kode *#*#4636#*#*. Silakan tekan panggil untuk masuk ke menu Radio Info.")
         } catch (_: Exception) {}
 
@@ -126,7 +126,7 @@ class SignalLockerEngine private constructor(private val context: Context) {
             val netIntent = Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(netIntent)
+            SafeIntents.launch(context, netIntent)
             return Pair(true, "Membuka Pengaturan Jaringan Operator. Pilih 'Jenis Jaringan Pilihan' -> 4G / LTE.")
         } catch (_: Exception) {}
 
@@ -138,14 +138,14 @@ class SignalLockerEngine private constructor(private val context: Context) {
             val intent = Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             true
         } catch (_: Exception) {
             try {
                 val intent = Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(intent)
+                SafeIntents.launch(context, intent)
                 true
             } catch (_: Exception) {
                 false
@@ -158,7 +158,7 @@ class SignalLockerEngine private constructor(private val context: Context) {
             val intent = Intent(Settings.ACTION_DATA_ROAMING_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             true
         } catch (_: Exception) {
             launchNetworkOperatorSettings()
@@ -170,14 +170,14 @@ class SignalLockerEngine private constructor(private val context: Context) {
             val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             true
         } catch (_: Exception) {
             try {
                 val intent = Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(intent)
+                SafeIntents.launch(context, intent)
                 true
             } catch (_: Exception) {
                 false
@@ -190,14 +190,14 @@ class SignalLockerEngine private constructor(private val context: Context) {
             val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             true
         } catch (_: Exception) {
             try {
                 val intent = Intent(Settings.ACTION_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(intent)
+                SafeIntents.launch(context, intent)
                 true
             } catch (_: Exception) {
                 false
@@ -210,7 +210,7 @@ class SignalLockerEngine private constructor(private val context: Context) {
             val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             true
         } catch (_: Exception) {
             false
@@ -222,7 +222,7 @@ class SignalLockerEngine private constructor(private val context: Context) {
             val intent = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             true
         } catch (_: Exception) {
             false

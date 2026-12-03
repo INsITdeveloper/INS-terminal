@@ -1177,13 +1177,11 @@ class SystemShellEngine(
                    Kernel:   Linux ${System.getProperty("os.version")} (${Build.HARDWARE})
                    Uptime:   $uptimeStr
                    Storage:  ${if (hasStorage) "All Files Access [UNLOCKED / UNRESTRICTED]" else "Scoped Storage [Type 'perm' to grant All Files]"}
-                   Shell:    INS-ZSH 5.9.2 (Termux & Desktop POSIX Layer)
-                   Camera:   v4l2 Camera2 HAL [AVAILABLE]
-                   Node/NPM: v20.14.0 (V8 Sandboxed with Puppeteer Windows Emulation)
-                   CPU:      ${Build.SOC_MANUFACTURER.ifEmpty { "Snapdragon / Tensor" }} Octa-Core @ 3.36 GHz
-                   GPU:      Adreno / Immortalis Hardware Accelerated
-                   Memory:   ${usedMemMb}MB / ${maxMemMb}MB JVM (${8192}MB System RAM)
-                   Bridge:   Full System Hardware & Real Filesystem Hook Active
+                   Shell:    /system/bin/sh (${Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"})
+                   Camera:   ${if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) "Camera2 [ADA]" else "tidak ada kamera"}
+                   CPU:      ${Build.SOC_MODEL.ifBlank { Build.HARDWARE }} (${Runtime.getRuntime().availableProcessors()} core)
+                   Memory:   ${usedMemMb}MB / ${maxMemMb}MB heap aplikasi
+                   Storage:  ${if (hasStorage) "semua file bisa dibaca" else "hanya folder aplikasi"}
                    ───────────────────────────────────────────
                 """.trimIndent()
                 return@withContext CommandResult(
@@ -1488,7 +1486,7 @@ class SystemShellEngine(
                     if (intent != null) {
                         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         try {
-                            context.startActivity(intent)
+                            SafeIntents.launch(context, intent)
                             return@withContext CommandResult(
                                 output = "[✓] Starting: Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] pkg=$pkgName }\n[✓] App $pkgName launched successfully on screen.",
                                 exitCode = 0,

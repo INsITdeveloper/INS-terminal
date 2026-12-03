@@ -53,6 +53,14 @@ fun TweaksScreen(
     val accessOk = privilegeStatus.isRooted || privilegeStatus.isShizukuAvailable ||
         privilegeStatus.isAdbConnected || privilegeStatus.hasWriteSecureSettings
 
+    // ADB: kalau belum ada akses sama sekali, alur pairing langsung ditawarkan
+    // begitu tab Tweaks dibuka (tanpa harus mencari tombol "Pair otomatis").
+    LaunchedEffect(Unit) {
+        if (!accessOk) {
+            runCatching { viewModel.maybeAutoStartAdbPairing("buka tab Tweaks") }
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()

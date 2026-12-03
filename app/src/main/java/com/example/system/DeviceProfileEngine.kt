@@ -198,7 +198,7 @@ class DeviceProfileEngine(private val context: Context) {
             this.component = component
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        SafeIntents.launch(context, intent)
         true
     } catch (_: Exception) {
         false
@@ -323,7 +323,8 @@ class DeviceProfileEngine(private val context: Context) {
         }
 
         return try {
-            context.startActivity(
+            SafeIntents.launch(
+                context,
                 Intent(Settings.ACTION_APPLICATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             Pair(
@@ -347,11 +348,12 @@ class DeviceProfileEngine(private val context: Context) {
                 data = Uri.parse("package:$pkg")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             Pair(true, "Dialog izin baterai dibuka. Pilih 'Allow / Izinkan' agar optimizer tidak dimatikan sistem.")
         } catch (_: Exception) {
             try {
-                context.startActivity(
+                SafeIntents.launch(
+                    context,
                     Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )

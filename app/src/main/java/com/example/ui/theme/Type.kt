@@ -8,26 +8,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-/** Teks UI: Lexend (variabel). */
-val Lexend = FontFamily(
-    Font(R.font.lexend, FontWeight.Thin),
-    Font(R.font.lexend, FontWeight.Light),
-    Font(R.font.lexend, FontWeight.Normal),
-    Font(R.font.lexend, FontWeight.Medium),
-    Font(R.font.lexend, FontWeight.SemiBold),
-    Font(R.font.lexend, FontWeight.Bold),
-    Font(R.font.lexend, FontWeight.ExtraBold)
-)
+/** Teks UI: Lexend (variabel). Satu entri tanpa bobot eksplisit ->
+ *  Compose memakai sumbu wght asli, bukan sintetis. */
+val Lexend = FontFamily(Font(R.font.lexend))
 
 /** Angka, terminal, metrik: JetBrains Mono. */
-val Mono = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Thin, androidx.compose.ui.text.font.FontStyle.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Light),
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
-    Font(R.font.jetbrains_mono, FontWeight.Bold)
-)
+val Mono = FontFamily(Font(R.font.jetbrains_mono))
 
 val Typography = Typography(
     displayLarge = TextStyle(

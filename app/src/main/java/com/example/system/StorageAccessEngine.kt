@@ -34,6 +34,30 @@ object StorageAccessEngine {
         }
     }
 
+    /** Izin runtime yang bisa diminta langsung tanpa pindah layar Settings. */
+    fun runtimeMediaPermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO
+            )
+        } else {
+            arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+        }
+    }
+
+    fun hasAllFilesAccess(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.os.Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+    }
+
     fun openAllFilesAccessSettings(context: Context): Boolean {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -42,13 +66,13 @@ object StorageAccessEngine {
                         data = Uri.parse("package:${context.packageName}")
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    context.startActivity(intent)
+                    SafeIntents.launch(context, intent)
                     true
                 } catch (_: Exception) {
                     val fallbackIntent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    context.startActivity(fallbackIntent)
+                    SafeIntents.launch(context, fallbackIntent)
                     true
                 }
             } else {
@@ -65,7 +89,7 @@ object StorageAccessEngine {
                 data = Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            SafeIntents.launch(context, intent)
             true
         } catch (_: Exception) {
             false
@@ -73,6 +97,7 @@ object StorageAccessEngine {
     }
 
     fun requestStorageAccess(context: Context) {
+        if (hasAllFilesAccess(context)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             openAllFilesAccessSettings(context)
         } else {

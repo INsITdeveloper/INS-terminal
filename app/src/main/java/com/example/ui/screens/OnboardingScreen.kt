@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +52,28 @@ fun OnboardingScreen(
 ) {
     val pager = rememberPagerState(pageCount = { 3 })
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // Izin runtime (notifikasi + media) diminta lewat launcher Activity modern —
+    // sebelumnya memanggil requestStoragePermission() yang hanya membuka layar
+    // Settings "All files access", jadi tidak ada dialog izin sama sekali.
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        viewModel.checkStoragePermission()
+    }
+
+    val requestEssentialPermissions: () -> Unit = {
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            addAll(com.example.system.StorageAccessEngine.runtimeMediaPermissions())
+        }.distinct().toTypedArray()
+        runCatching { permissionLauncher.launch(wanted) }
+        // lanjut buka dialog "akses semua file" di aplikasi ini (1 alur, 2 dialog)
+        runCatching { viewModel.requestStoragePermission() }
+        viewModel.checkStoragePermission()
+    }
 
     Column(
         modifier = Modifier
@@ -104,18 +130,28 @@ fun OnboardingScreen(
                     content = {
                         Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
                             val storageGranted by viewModel.isStoragePermissionGranted.collectAsState()
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                                androidx.core.content.ContextCompat.checkSelfPermission(
+                                    ctx,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                             OnboardAction(
-                                title = "Akses file & storage",
-                                done = storageGranted,
-                                onClick = { viewModel.requestStoragePermission() }
+                                title = "Izinkan file & notifikasi",
+                                done = storageGranted && notifGranted,
+                                onClick = { requestEssentialPermissions() },
+                                note = "Muncul dialog izin Android. Untuk akses penuh semua folder, " +
+                                    "aktifkan \"All files access\" di langkah berikutnya."
                             )
-                            Spacer(Modifier.height(10.dp))
-                            OnboardAction(
-                                title = "Notifikasi (untuk kode pairing)",
-                                done = true,
-                                onClick = { viewModel.requestStoragePermission() },
-                                note = "Diminta otomatis saat aplikasi dibuka."
-                            )
+                            if (!storageGranted) {
+                                Spacer(Modifier.height(10.dp))
+                                OnboardAction(
+                                    title = "Akses penuh semua folder (opsional)",
+                                    done = false,
+                                    onClick = { viewModel.requestStoragePermission() },
+                                    note = "Membuka Setelan Android → izinkan akses semua file."
+                                )
+                            }
                         }
                     }
                 )
