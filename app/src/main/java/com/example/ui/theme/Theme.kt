@@ -9,15 +9,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val SleekDarkColorScheme = darkColorScheme(
-    primary = SleekIceBlue,
-    onPrimary = SleekBackground,
-    primaryContainer = SleekContainerSlate,
-    onPrimaryContainer = SleekIceBlue,
-    secondary = SleekMint,
+private val InsColorScheme = darkColorScheme(
+    primary = Accent,
+    onPrimary = OnAccent,
+    primaryContainer = AccentSoft,
+    onPrimaryContainer = Accent,
+    secondary = SleekTextPrimary,
     onSecondary = SleekBackground,
-    secondaryContainer = SleekSurfaceCard,
-    onSecondaryContainer = SleekMint,
+    secondaryContainer = SleekSurfaceCardElevated,
+    onSecondaryContainer = SleekTextPrimary,
     tertiary = SleekLavender,
     onTertiary = SleekBackground,
     background = SleekBackground,
@@ -26,21 +26,26 @@ private val SleekDarkColorScheme = darkColorScheme(
     onSurface = SleekTextPrimary,
     surfaceVariant = SleekSurfaceCard,
     onSurfaceVariant = SleekTextSecondary,
+    surfaceContainer = SleekSurfaceCard,
+    surfaceContainerHigh = SleekSurfaceCardElevated,
+    surfaceContainerLow = SleekSurface,
     outline = SleekBorder,
+    outlineVariant = SleekBorderSubtle,
     error = SleekCoral,
-    onError = SleekCoralContainer
+    onError = SleekContainerDark
 )
 
 @Composable
 fun MyApplicationTheme(
     content: @Composable () -> Unit
 ) {
-    val colorScheme = SleekDarkColorScheme
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
+            @Suppress("DEPRECATION")
             window.statusBarColor = SleekBackground.toArgb()
+            @Suppress("DEPRECATION")
             window.navigationBarColor = SleekBackground.toArgb()
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
             WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = false
@@ -48,7 +53,7 @@ fun MyApplicationTheme(
     }
 
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = InsColorScheme,
         typography = Typography,
         content = content
     )

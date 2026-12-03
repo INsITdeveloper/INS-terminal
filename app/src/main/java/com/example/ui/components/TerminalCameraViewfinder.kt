@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -159,6 +160,9 @@ fun TerminalCameraViewfinder(
                                     val preview = Preview.Builder().build().also {
                                         it.surfaceProvider = previewView.surfaceProvider
                                     }
+                                    val imageCapture = ImageCapture.Builder()
+                                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                        .build()
                                     val selector = CameraSelector.Builder()
                                         .requireLensFacing(lensFacing)
                                         .build()
@@ -167,8 +171,10 @@ fun TerminalCameraViewfinder(
                                     cameraProvider.bindToLifecycle(
                                         lifecycleOwner,
                                         selector,
-                                        preview
+                                        preview,
+                                        imageCapture
                                     )
+                                    viewModel.cameraBridge.attachImageCapture(imageCapture)
                                 } catch (e: Exception) {
                                     Log.e("CameraViewfinder", "Camera binding error", e)
                                 }
@@ -183,6 +189,9 @@ fun TerminalCameraViewfinder(
                                     val preview = Preview.Builder().build().also {
                                         it.surfaceProvider = previewView.surfaceProvider
                                     }
+                                    val imageCapture = ImageCapture.Builder()
+                                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                        .build()
                                     val selector = CameraSelector.Builder()
                                         .requireLensFacing(lensFacing)
                                         .build()
@@ -191,8 +200,10 @@ fun TerminalCameraViewfinder(
                                     cameraProvider.bindToLifecycle(
                                         lifecycleOwner,
                                         selector,
-                                        preview
+                                        preview,
+                                        imageCapture
                                     )
+                                    viewModel.cameraBridge.attachImageCapture(imageCapture)
                                 } catch (e: Exception) {
                                     Log.e("CameraViewfinder", "Camera re-bind error", e)
                                 }
@@ -200,6 +211,7 @@ fun TerminalCameraViewfinder(
                         },
                         onRelease = {
                             try {
+                                viewModel.cameraBridge.attachImageCapture(null)
                                 val cameraProvider = ProcessCameraProvider.getInstance(context).get()
                                 cameraProvider.unbindAll()
                             } catch (_: Exception) {}

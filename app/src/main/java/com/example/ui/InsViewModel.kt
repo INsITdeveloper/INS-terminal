@@ -121,6 +121,17 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
     private val _isStoragePermissionGranted = MutableStateFlow(StorageAccessEngine.hasStorageAccess(application))
     val isStoragePermissionGranted: StateFlow<Boolean> = _isStoragePermissionGranted.asStateFlow()
 
+    private val prefs = application.getSharedPreferences("ins_prefs", Context.MODE_PRIVATE)
+
+    private val _isOnboardingDone = MutableStateFlow(prefs.getBoolean("onboarding_done", false))
+    val isOnboardingDone: StateFlow<Boolean> = _isOnboardingDone.asStateFlow()
+
+    private val _adbAutoPairingActive = MutableStateFlow(false)
+    val adbAutoPairingActive: StateFlow<Boolean> = _adbAutoPairingActive.asStateFlow()
+
+    /** Status ADB dibaca ulang berkala supaya UI tidak "stuck BELUM" setelah pairing. */
+    private var privelegePollJob: kotlinx.coroutines.Job? = null
+
     private val _isStorageModalOpen = MutableStateFlow(false)
     val isStorageModalOpen: StateFlow<Boolean> = _isStorageModalOpen.asStateFlow()
 
@@ -321,6 +332,7 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
 
         seedInitialData()
         startTelemetryLoop()
+        startPrivilegePolling()
         startAutoCacheClearDaemon()
         refreshInstalledApps()
 
@@ -498,6 +510,9 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeSession(sessionId: Int) {
         if (_sessions.value.size <= 1) return
+        runCatching { interactiveShells.remove(sessionId)?.close() }
+        shellOutputBuffers.remove(sessionId)
+        liveShellEntryIds.remove(sessionId)
         val updated = _sessions.value.filterNot { it.id == sessionId }
         _sessions.value = updated
         if (_activeSessionId.value == sessionId) {
@@ -530,14 +545,30 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             "CTRL" -> {
 
                 if (_isCommandRunning.value) {
-                    _isCommandRunning.value = false
-                    val entry = ConsoleEntry(
-                        command = "^C",
-                        output = "[*] Process interrupted by SIGINT (SIG_DFL)",
-                        isError = true,
-                        executionTimeMs = 1L
-                    )
-                    appendLogToActiveSession(entry)
+                    val shell = interactiveShells[_activeSessionId.value]
+                    if (shell != null && shell.isRunning) {
+                        viewModelScope.launch {
+                            val sent = shell.sendInterrupt()
+                            val entry = ConsoleEntry(
+                                command = "^C",
+                                output = if (sent) "[*] SIGINT dikirim ke proses shell."
+                                else "[!] Tidak dapat mengirim SIGINT. Proses mungkin sudah selesai.",
+                                isError = !sent,
+                                executionTimeMs = 1L
+                            )
+                            appendLogToActiveSession(entry)
+                        }
+                    } else {
+                        _isCommandRunning.value = false
+                        appendLogToActiveSession(
+                            ConsoleEntry(
+                                command = "^C",
+                                output = "[*] Tidak ada proses shell yang sedang berjalan.",
+                                isError = true,
+                                executionTimeMs = 1L
+                            )
+                        )
+                    }
                 } else {
                     _commandInput.value = "${_commandInput.value}^"
                 }
@@ -592,6 +623,39 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
         _commandInput.value = hist[hist.size - 1 - historyIndex]
     }
 
+    /**
+     * Perintah yang memang merupakan fitur aplikasi (kamera, ADB, tweak, dsb).
+     * Semua perintah POSIX lain dikirim ke shell interaktif asli, bukan ditiru
+     * oleh output hardcoded.
+     */
+    private val appIntegratedCommands = setOf(
+        "help", "?", "clear", "cls",
+        "cam", "camera", "termux-camera-photo", "v4l2-ctl",
+        "torch", "termux-torch", "flashlight", "vibrate", "termux-vibrate",
+        "sensor", "sensors", "termux-sensor", "battery", "termux-battery-status",
+        "perm", "permission", "permissions", "storage", "grant",
+        "fps-unlock", "unlockfps", "fps", "fps-status", "fps-reset",
+        "gameboost", "unlock-graphic", "game-tweak",
+        "signal-low", "super-signal", "ins-signal", "low-signal", "signalboost", "sinyal",
+        "netboost", "boost-signal", "pingfix", "vn-boost",
+        "touch-boost", "touch-ratio", "sampling",
+        "buffer-boost", "halo-smooth", "triple-buffer", "create-buffer", "buffer",
+        "freeform", "floating", "float-app", "multiwindow", "multiapp",
+        "nonroot", "shizuku", "adb-grant", "privilege", "bridge",
+        "su", "sudo", "root",
+        "puppeteer", "playwright", "powershell", "pwsh", "wmic",
+        "tmpfiles", "upload", "upload-tmpfiles",
+        "nano", "vim", "vi", "edit", "micro", "code",
+        "js", "audiofix", "audioroute", "fix-audio", "fix-mic", "fix-speaker",
+        "sound-separate", "split-sound", "bt-split",
+        "imgview", "image", "view-image", "media", "video", "playvideo", "view-video",
+        "download", "curl-dl", "yt-dlp", "mp4"
+    )
+
+    private val interactiveShells = mutableMapOf<Int, InteractiveShellEngine>()
+    private val shellOutputBuffers = mutableMapOf<Int, StringBuilder>()
+    private val liveShellEntryIds = mutableMapOf<Int, String>()
+
     fun executeTerminalCommand(cmd: String = _commandInput.value) {
         val trimmed = cmd.trim()
         if (trimmed.isEmpty()) return
@@ -602,7 +666,7 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
 
         val currentSessId = _activeSessionId.value
         val currentSess = _sessions.value.find { it.id == currentSessId }
-        val sessionDir = currentSess?.currentDir ?: "~/workspace"
+        val sessionDir = currentSess?.currentDir ?: defaultStorageDir
 
         _sessions.update { list ->
             list.map { sess ->
@@ -612,6 +676,20 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val primary = trimmed.substringBefore(' ').lowercase(Locale.ROOT)
+        val useAppEngine = primary in appIntegratedCommands ||
+            trimmed.startsWith("ins ", ignoreCase = true) ||
+            trimmed.equals("ins", ignoreCase = true)
+
+        if (useAppEngine) {
+            executeAppIntegratedCommand(trimmed, currentSessId, sessionDir)
+        } else {
+            executeRealShellCommand(trimmed, currentSessId)
+        }
+    }
+
+    /** Perintah aplikasi: kamera, ADB, tweak, editor, dan perintah khusus INS. */
+    private fun executeAppIntegratedCommand(trimmed: String, currentSessId: Int, sessionDir: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = shellEngine.executeCommand(trimmed, sessionDir)
 
@@ -644,18 +722,18 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
                     _isCameraPreviewOpen.value = false
                 }
                 TerminalActionType.SNAP_CAMERA -> {
-                    _lastCapturedPhotoPath.value = result.extraData
+                    captureCameraPhoto()
                 }
                 TerminalActionType.SWITCH_CAMERA_LENS -> {
                     switchCameraLens()
                 }
                 TerminalActionType.TRIGGER_TORCH_ON -> {
-                    cameraBridge.toggleTorch(true)
-                    _isTorchOn.value = true
+                    val ok = cameraBridge.toggleTorch(true)
+                    _isTorchOn.value = ok
                 }
                 TerminalActionType.TRIGGER_TORCH_OFF -> {
-                    cameraBridge.toggleTorch(false)
-                    _isTorchOn.value = false
+                    val ok = cameraBridge.toggleTorch(false)
+                    _isTorchOn.value = !ok && cameraBridge.isTorchActive()
                 }
                 TerminalActionType.TRIGGER_VIBRATION -> {
                     hardwareBridge.triggerVibration(250L)
@@ -712,7 +790,7 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
                 extraData = finalExtraData
             )
 
-            appendLogToActiveSession(entry)
+            appendLogToSession(currentSessId, entry)
 
             repository.logCommand(
                 cmd = trimmed,
@@ -723,6 +801,169 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
 
             handleTerminalSideEffects(trimmed)
             _isCommandRunning.value = false
+        }
+    }
+
+    /**
+     * Shell persisten per tab. Mendukung pipe, redirect, globbing, variabel,
+     * `cd` yang menetap, `&&`/`||`, loop, dan exit code asli.
+     */
+    private fun executeRealShellCommand(command: String, sessionId: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entry = ConsoleEntry(command = command, output = "", executionTimeMs = 0L)
+            appendLogToSession(sessionId, entry)
+            liveShellEntryIds[sessionId] = entry.id
+            shellOutputBuffers[sessionId] = StringBuilder()
+
+            val shell = obtainInteractiveShell(sessionId)
+            if (shell == null) {
+                updateLiveShellEntry(
+                    sessionId = sessionId,
+                    output = "Shell gagal dibuka. Coba lagi atau jalankan `help`.",
+                    isError = true,
+                    durationMs = 0L
+                )
+                _isCommandRunning.value = false
+                return@launch
+            }
+            shell.submit(command)
+        }
+    }
+
+    private suspend fun obtainInteractiveShell(sessionId: Int): InteractiveShellEngine? {
+        interactiveShells[sessionId]?.let { existing ->
+            if (existing.isRunning) return existing
+        }
+
+        val engine = InteractiveShellEngine(getApplication())
+        engine.setListener(object : InteractiveShellEngine.Listener {
+            override fun onOutput(line: String) {
+                val buffer = shellOutputBuffers.getOrPut(sessionId) { StringBuilder() }
+                if (buffer.length < MAX_SHELL_OUTPUT_CHARS) {
+                    buffer.append(line).append('\n')
+                    if (buffer.length > MAX_SHELL_OUTPUT_CHARS) {
+                        buffer.setLength(MAX_SHELL_OUTPUT_CHARS)
+                        buffer.append("\n[output dipotong: terlalu panjang]")
+                    }
+                }
+                updateLiveShellEntry(
+                    sessionId = sessionId,
+                    output = buffer.toString().trimEnd(),
+                    isError = false,
+                    durationMs = null
+                )
+            }
+
+            override fun onCommandFinished(command: String, exitCode: Int, cwd: String, durationMs: Long) {
+                if (cwd.isNotBlank()) {
+                    _sessions.update { list ->
+                        list.map { sess ->
+                            if (sess.id == sessionId) sess.copy(currentDir = cwd) else sess
+                        }
+                    }
+                }
+                val buffer = shellOutputBuffers[sessionId]
+                val finalOutput = buildString {
+                    append(buffer?.toString()?.trimEnd().orEmpty())
+                    if (exitCode != 0) {
+                        if (isNotEmpty()) append('\n')
+                        append("[exit code: $exitCode]")
+                    }
+                }
+                updateLiveShellEntry(
+                    sessionId = sessionId,
+                    output = finalOutput.ifBlank { if (exitCode == 0) "" else "[exit code: $exitCode]" },
+                    isError = exitCode != 0,
+                    durationMs = durationMs
+                )
+                _isCommandRunning.value = false
+            }
+
+            override fun onClosed(reason: String) {
+                val buffer = shellOutputBuffers[sessionId]
+                val text = buildString {
+                    append(buffer?.toString()?.trimEnd().orEmpty())
+                    if (isNotEmpty()) append('\n')
+                    append("[shell] $reason")
+                }
+                updateLiveShellEntry(
+                    sessionId = sessionId,
+                    output = text,
+                    isError = false,
+                    durationMs = null
+                )
+                _isCommandRunning.value = false
+            }
+        })
+
+        interactiveShells[sessionId] = engine
+        val startResult = engine.start(useRoot = false)
+        if (!startResult.first) {
+            interactiveShells.remove(sessionId)
+            appendLogToSession(
+                sessionId,
+                ConsoleEntry(
+                    command = "shell start",
+                    output = startResult.second,
+                    isError = true,
+                    executionTimeMs = 0L
+                )
+            )
+            return null
+        }
+
+        val initialDir = _sessions.value.find { it.id == sessionId }?.currentDir
+        if (!initialDir.isNullOrBlank() && initialDir.startsWith("/")) {
+            engine.submit("cd ${shellQuote(initialDir)} 2>/dev/null || true", silent = true)
+        }
+        return engine
+    }
+
+    private fun updateLiveShellEntry(
+        sessionId: Int,
+        output: String,
+        isError: Boolean,
+        durationMs: Long?
+    ) {
+        val entryId = liveShellEntryIds[sessionId] ?: return
+        _sessions.update { list ->
+            list.map { sess ->
+                if (sess.id != sessionId) return@map sess
+                sess.copy(
+                    logs = sess.logs.map { entry ->
+                        if (entry.id == entryId) {
+                            entry.copy(
+                                output = output,
+                                isError = isError,
+                                executionTimeMs = durationMs ?: entry.executionTimeMs
+                            )
+                        } else entry
+                    }
+                )
+            }
+        }
+    }
+
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    override fun onCleared() {
+        interactiveShells.values.forEach { runCatching { it.close() } }
+        interactiveShells.clear()
+        cameraBridge.releaseCamera()
+        super.onCleared()
+    }
+
+    companion object {
+        private const val MAX_SHELL_OUTPUT_CHARS = 200_000
+    }
+
+    private fun appendLogToSession(sessionId: Int, entry: ConsoleEntry) {
+        _sessions.update { list ->
+            list.map { sess ->
+                if (sess.id == sessionId) {
+                    sess.copy(logs = (sess.logs + entry).takeLast(100))
+                } else sess
+            }
         }
     }
 
@@ -755,17 +996,71 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun captureCameraPhoto() {
-        executeTerminalCommand("cam --snap")
+        if (!cameraBridge.hasReadyCapture()) {
+            appendLogToActiveSession(
+                ConsoleEntry(
+                    command = "cam --snap",
+                    output = "[!] Kamera belum siap. Buka preview kamera lalu tunggu sampai gambar muncul.",
+                    isError = true,
+                    executionTimeMs = 0L
+                )
+            )
+            _isCameraPreviewOpen.value = true
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val started = System.currentTimeMillis()
+            appendLogToActiveSession(
+                ConsoleEntry(
+                    command = "cam --snap",
+                    output = "[*] Mengambil foto dari kamera ${if (_cameraLensFacing.value == CameraSelector.LENS_FACING_FRONT) "depan" else "belakang"}...",
+                    executionTimeMs = 0L
+                )
+            )
+            try {
+                val file = cameraBridge.capturePhoto(_cameraLensFacing.value)
+                _lastCapturedPhotoPath.value = file.absolutePath
+                val output = if (file.exists()) {
+                    "[✓] Foto asli tersimpan (${file.length()} bytes):\n${file.absolutePath}"
+                } else {
+                    "[✓] Foto tersimpan ke Galeri: ${file.absolutePath}"
+                }
+                appendLogToActiveSession(
+                    ConsoleEntry(
+                        command = "cam --snap",
+                        output = output,
+                        executionTimeMs = System.currentTimeMillis() - started,
+                        actionType = TerminalActionType.RENDER_MEDIA_IMAGE,
+                        extraData = file.absolutePath
+                    )
+                )
+            } catch (e: Exception) {
+                appendLogToActiveSession(
+                    ConsoleEntry(
+                        command = "cam --snap",
+                        output = "[✗] Gagal mengambil foto: ${e.message ?: e.javaClass.simpleName}",
+                        isError = true,
+                        executionTimeMs = System.currentTimeMillis() - started
+                    )
+                )
+            }
+        }
     }
 
     fun toggleTorch() {
-        val newState = !_isTorchOn.value
-        cameraBridge.toggleTorch(newState)
-        _isTorchOn.value = newState
+        val requested = !_isTorchOn.value
+        val success = cameraBridge.toggleTorch(requested)
+        _isTorchOn.value = success && requested
         val log = ConsoleEntry(
-            command = if (newState) "torch on" else "torch off",
-            output = if (newState) "[+] Hardware Torch Active" else "[*] Hardware Torch Off",
-            isError = false,
+            command = if (requested) "torch on" else "torch off",
+            output = when {
+                success && requested -> "[+] Senter kamera aktif."
+                success -> "[*] Senter kamera mati."
+                !cameraBridge.isTorchSupported() -> "[✗] Perangkat ini tidak melaporkan flash kamera."
+                else -> "[✗] Senter gagal dikendalikan. Tutup aplikasi lain yang memakai kamera lalu coba lagi."
+            },
+            isError = !success,
             executionTimeMs = 1L
         )
         appendLogToActiveSession(log)
@@ -1459,7 +1754,28 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshPrivilegeStatus() {
         _privilegeStatus.value = privilegeEngine.getPrivilegeStatus()
-        logSystemAction("Status Hak Akses Diperbarui: ${_privilegeStatus.value.activeExecutionMode}")
+    }
+
+    /** Polling ringan supaya status ADB/Shizuku tidak macet di UI lama. */
+    private fun startPrivilegePolling() {
+        if (privelegePollJob?.isActive == true) return
+        privelegePollJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                runCatching { _privilegeStatus.value = privilegeEngine.getPrivilegeStatus() }
+                delay(4000L)
+            }
+        }
+    }
+
+    fun resetOnboarding() {
+        prefs.edit().putBoolean("onboarding_done", false).apply()
+        _isOnboardingDone.value = false
+    }
+
+    fun completeOnboarding() {
+        prefs.edit().putBoolean("onboarding_done", true).apply()
+        _isOnboardingDone.value = true
+        refreshPrivilegeStatus()
     }
 
     fun copyAdbGrantCommand(context: Context) {
@@ -1491,11 +1807,16 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             val (ok, msg) = adbEngine.pair(port, pairingCode)
             _adbStatusMessage.value = msg
             if (ok) {
-                logSystemAction("🔗 ADB pairing berhasil (port $port). Lanjut: AUTO CONNECT atau CONNECT.")
+                logSystemAction("🔗 ADB pairing berhasil (port $port). Menghubungkan otomatis...")
+                // Setelah pairing, langsung connect — user tidak perlu klik 2x.
+                val (cOk, cMsg) = adbEngine.autoConnect(10_000L)
+                _adbStatusMessage.value = if (cOk) "✅ $cMsg" else "$msg\n$cMsg"
+                logSystemAction((if (cOk) "✅ " else "❌ ") + cMsg)
             } else {
                 logSystemAction("❌ ADB pairing gagal: $msg")
             }
             refreshPrivilegeStatus()
+            verifyAdbWorks()
             _isAdbBusy.value = false
         }
     }
@@ -1507,7 +1828,28 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             _adbStatusMessage.value = msg
             logSystemAction((if (ok) "✅ " else "❌ ") + msg)
             refreshPrivilegeStatus()
+            verifyAdbWorks()
             _isAdbBusy.value = false
+        }
+    }
+
+    /**
+     * Buktikan ADB benar-benar bisa mengeksekusi perintah, bukan hanya "terhubung".
+     * UI memakai hasil ini supaya tidak menampilkan status hijau palsu.
+     */
+    fun verifyAdbWorks() {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!runCatching { adbEngine.isConnected() }.getOrDefault(false)) return@launch
+            val res = runCatching { adbEngine.runShell("id -u") }.getOrNull()
+            val uid = res?.output?.trim()?.takeIf { it.isNotEmpty() }
+            if (res?.success == true && uid != null) {
+                _adbStatusMessage.value =
+                    "✅ ADB aktif & terverifikasi — perintah shell dijalankan sebagai UID $uid."
+            } else if (res != null) {
+                _adbStatusMessage.value =
+                    "⚠️ Koneksi ADB terbuka tetapi eksekusi gagal (exit ${res.exitCode}). Buka lagi dialog pairing lalu pair ulang."
+            }
+            refreshPrivilegeStatus()
         }
     }
 
@@ -1547,14 +1889,16 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
     fun startAdbAutoPairing() {
         val app = getApplication<Application>()
         com.example.service.AdbPairingService.start(app)
+        _adbAutoPairingActive.value = true
         _adbStatusMessage.value =
-            "🪄 Mencari port pairing otomatis... Setelah muncul notifikasi, tarik ke bawah, ketik 6 digit kode, lalu KIRIM KODE."
+            "Mencari port pairing otomatis... Setelah muncul notifikasi, tarik ke bawah, ketik 6 digit kode, lalu KIRIM KODE."
         logSystemAction("🪄 Pairing otomatis (ala Shizuku) dimulai — mencari pairing service via mDNS.")
     }
 
     fun stopAdbAutoPairing() {
         val app = getApplication<Application>()
         com.example.service.AdbPairingService.stop(app)
+        _adbAutoPairingActive.value = false
         _adbStatusMessage.value = "Pencarian pairing dihentikan."
     }
 
@@ -2178,6 +2522,10 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
     fun launchWifiSettings(context: Context) {
         val ok = signalLocker.launchWifiSettings()
         logSystemAction(if (ok) "Membuka Pengaturan Wi-Fi Sistem" else "Gagal membuka Pengaturan Wi-Fi")
+    }
+
+    fun launchDeveloperSettingsFromOnboarding() {
+        launchDeveloperSettings(getApplication())
     }
 
     fun launchDeveloperSettings(context: Context) {

@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import com.example.ui.InsViewModel
 import com.example.ui.components.CyberCard
 import com.example.ui.components.CyberSectionTitle
@@ -72,7 +73,7 @@ fun DiagnosticsScreen(
                     }
 
                     Text(
-                        text = "${telemetry.cpuUsagePercent}%",
+                        text = if (telemetry.cpuUsagePercent < 0) "—" else "${telemetry.cpuUsagePercent}%",
                         color = if (telemetry.cpuUsagePercent > 60) NeonCrimson else NeonCyan,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
@@ -108,9 +109,13 @@ fun DiagnosticsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CorePill(name = "LITTLE (0-3)", freq = "1.80 GHz", load = telemetry.cpuUsagePercent.coerceAtLeast(10))
-                        CorePill(name = "MID (4-6)", freq = "2.85 GHz", load = (telemetry.cpuUsagePercent * 1.1).toInt().coerceIn(0, 100))
-                        CorePill(name = "PRIME (7)", freq = "3.36 GHz", load = (telemetry.cpuUsagePercent * 1.3).toInt().coerceIn(0, 100))
+                        // Tidak ada angka karangan: kalau /proc/stat diblokir, tampilkan keterbatasan.
+                        Text(
+                            "Detail per-core tidak tersedia di Android ini (akses /proc/stat dibatasi).",
+                            color = TermMuted,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
             }
@@ -212,7 +217,8 @@ fun DiagnosticsScreen(
                     )
                     InfoTile(
                         label = "Thermal Zone",
-                        value = String.format("%.1f°C", telemetry.cpuTempC),
+                        value = if (telemetry.cpuTempC.isNaN() || telemetry.cpuTempC <= 0f) "—"
+                        else String.format(Locale.US, "%.1f°C", telemetry.cpuTempC),
                         valueColor = NeonAmber,
                         modifier = Modifier.weight(1f)
                     )
@@ -226,7 +232,7 @@ fun DiagnosticsScreen(
                 ) {
                     InfoTile(
                         label = "Battery Voltage",
-                        value = "${telemetry.batteryVoltageMv} mV",
+                        value = if (telemetry.batteryVoltageMv <= 0) "—" else "${telemetry.batteryVoltageMv} mV",
                         modifier = Modifier.weight(1f)
                     )
                     InfoTile(

@@ -2,33 +2,49 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val SleekBackground = Color(0xFF1A1C1E)
-val SleekSurface = Color(0xFF222528)
-val SleekSurfaceCard = Color(0xFF2D3135)
-val SleekSurfaceCardElevated = Color(0xFF33373B)
-val SleekContainerSlate = Color(0xFF33485D)
-val SleekContainerDark = Color(0xFF121416)
-val SleekBorder = Color(0xFF43474E)
-val SleekBorderSubtle = Color(0xFF2E3238)
+/**
+ * Palet minimal (monokrom + satu aksen lime).
+ * Semua nama lama dipertahankan sebagai alias supaya layar lama tetap kompilasi,
+ * tetapi warnanya sekarang tenang — bukan neon "AI slop".
+ */
 
-val SleekIceBlue = Color(0xFFD1E4FF)
-val SleekPeriwinkle = Color(0xFFADC6FF)
-val SleekMint = Color(0xFFA8E6CF)
-val SleekEmerald = Color(0xFF76D6AD)
-val SleekAmber = Color(0xFFFFD180)
-val SleekCoral = Color(0xFFF2B8B5)
-val SleekCoralContainer = Color(0xFF601410)
-val SleekLavender = Color(0xFFD0BCFF)
+// Basis
+val SleekBackground = Color(0xFF1B1B1B)
+val SleekSurface = Color(0xFF202020)
+val SleekSurfaceCard = Color(0xFF232323)
+val SleekSurfaceCardElevated = Color(0xFF2A2A2A)
+val SleekContainerSlate = Color(0xFF2A2A2A)
+val SleekContainerDark = Color(0xFF161616)
+val SleekBorder = Color(0xFF2E2E2E)
+val SleekBorderSubtle = Color(0xFF262626)
 
-val SleekTextPrimary = Color(0xFFE2E2E6)
-val SleekTextSecondary = Color(0xFF8E9199)
-val SleekTextSubtle = Color(0xFF6C707A)
+// Aksen utama — dipakai hemat
+val Accent = Color(0xFF7FE0B2)
+val AccentSoft = Color(0xFF1F3A30)
+val OnAccent = Color(0xFF0B1410)
 
-val SleekBlue = Color(0xFF58A6FF)
-val SleekRed = Color(0xFFFF5F56)
-val SleekYellow = Color(0xFFFFBD2E)
-val SleekPurple = Color(0xFFBC8CFF)
+// Netral terang (pengganti "ice blue")
+val SleekIceBlue = Color(0xFFEAEAEA)
+val SleekPeriwinkle = Color(0xFFCFCFCF)
 
+// Status (muted, tidak neon)
+val SleekMint = Color(0xFF6FD3A0)
+val SleekEmerald = Color(0xFF5FC78A)
+val SleekAmber = Color(0xFFD9B36B)
+val SleekCoral = Color(0xFFD97A7A)
+val SleekCoralContainer = Color(0xFF3A2020)
+val SleekLavender = Color(0xFFB39DDB)
+
+val SleekTextPrimary = Color(0xFFF1F1F1)
+val SleekTextSecondary = Color(0xFF9A9A9A)
+val SleekTextSubtle = Color(0xFF6B6B6B)
+
+val SleekBlue = Color(0xFF9FB6D9)
+val SleekRed = Color(0xFFD97A7A)
+val SleekYellow = Color(0xFFD9B36B)
+val SleekPurple = Color(0xFFB39DDB)
+
+// Alias lama (tetap dipakai banyak layar)
 val CyberVoid = SleekBackground
 val CyberSurfaceDark = SleekContainerDark
 val CyberSurfaceCard = SleekSurfaceCard
@@ -45,9 +61,8 @@ val NeonBlue = SleekPeriwinkle
 
 val TermGreen = SleekMint
 val TermYellow = SleekAmber
-val TermCyan = SleekIceBlue
+val TermCyan = Color(0xFF8FD6D6)
 val TermRed = SleekCoral
 val TermPurple = SleekLavender
 val TermMuted = SleekTextSecondary
 val TermWhite = SleekTextPrimary
-

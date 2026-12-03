@@ -127,6 +127,10 @@ class AdbShellEngine private constructor(private val context: Context) {
         }.distinct()
 
         var lastMsg = "Koneksi ke port $port ditolak."
+        val targetPort = if (port > 0) port else AdbMdnsDiscovery.discoverConnectEndpoint(context, 4000L)?.port ?: -1
+        if (targetPort <= 0) {
+            return false to "Port koneksi tidak diketahui. Tekan AUTO CONNECT (mDNS) atau isi port dari layar Wireless debugging."
+        }
         // Setelah pairing, adbd butuh beberapa saat untuk membuka port koneksi.
         // Jadi kita coba beberapa kali dengan jeda sebelum menyerah.
         for (round in 1..3) {
@@ -134,14 +138,14 @@ class AdbShellEngine private constructor(private val context: Context) {
                 try {
                     manager.setHostAddress(host)
                     manager.setApi(Build.VERSION.SDK_INT)
-                    val ok = manager.connect(port)
+                    val ok = manager.connect(targetPort)
                     if (ok) {
-                        connectedPortValue = port
+                        connectedPortValue = targetPort
                         lastErrorValue = null
-                        rememberPort(port)
-                        return true to "Terhubung ke ADB $host:$port sebagai user shell (UID 2000)."
+                        rememberPort(targetPort)
+                        return true to "Terhubung ke ADB $host:$targetPort sebagai user shell (UID 2000)."
                     }
-                    lastMsg = "Koneksi ke $host:$port ditolak."
+                    lastMsg = "Koneksi ke $host:$targetPort ditolak."
                 } catch (e: AdbPairingRequiredException) {
                     lastErrorValue = e.message
                     lastMsg = "Perangkat belum dipasangkan (via $host:$port)."
@@ -281,10 +285,17 @@ class AdbShellEngine private constructor(private val context: Context) {
 
     fun grantSecureSettings(): Pair<Boolean, String> {
         val res = runShell("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
-        return if (res.success) {
-            true to "Izin WRITE_SECURE_SETTINGS diberikan permanen ke aplikasi ini."
-        } else {
-            false to "Gagal memberi izin: ${res.output.ifBlank { res.error ?: "tidak diketahui" }}"
+        // Jangan percaya exit code saja — baca ulang izin yang benar-benar dimiliki app.
+        val granted = try {
+            context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        } catch (_: Throwable) {
+            false
+        }
+        return when {
+            granted -> true to "WRITE_SECURE_SETTINGS aktif (terverifikasi via PackageManager)."
+            res.success -> false to "ADB menjawab exit 0 tetapi izin belum terpasang. Coba: pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
+            else -> false to "Gagal memberi izin: ${res.output.ifBlank { res.error ?: "tidak diketahui" }}"
         }
     }
 

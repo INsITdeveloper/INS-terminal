@@ -127,23 +127,19 @@ fun TerminalScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .background(SleekContainerSlate)
-                .border(
-                    BorderStroke(1.dp, SleekBorder),
-                    RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-                )
+                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                .background(SleekSurfaceCard)
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(9.dp).clip(RoundedCornerShape(50)).background(SleekCoral))
+                Box(modifier = Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(SleekBorder))
                 Spacer(modifier = Modifier.width(5.dp))
-                Box(modifier = Modifier.size(9.dp).clip(RoundedCornerShape(50)).background(SleekAmber))
+                Box(modifier = Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(SleekBorder))
                 Spacer(modifier = Modifier.width(5.dp))
-                Box(modifier = Modifier.size(9.dp).clip(RoundedCornerShape(50)).background(SleekMint))
-                Spacer(modifier = Modifier.width(8.dp))
+                Box(modifier = Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(SleekBorder))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "ins-desktop@android: $currentDir",
                     color = SleekTextPrimary,
@@ -224,7 +220,7 @@ fun TerminalScreen(
                     Icon(
                         imageVector = if (isMediaPreviewEnabled) Icons.Default.SmartDisplay else Icons.Default.HideImage,
                         contentDescription = "Toggle Media Output Preview",
-                        tint = if (isMediaPreviewEnabled) Color(0xFF06B6D4) else SleekTextSecondary,
+                        tint = if (isMediaPreviewEnabled) Accent else SleekTextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                 }

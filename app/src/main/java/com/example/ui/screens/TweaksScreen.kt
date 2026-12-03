@@ -1,1842 +1,488 @@
 package com.example.ui.screens
 
-import android.view.MotionEvent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInteropFilter
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.InsViewModel
-import com.example.ui.components.CyberCard
-import com.example.ui.components.CyberSectionTitle
+import com.example.ui.components.*
 import com.example.ui.theme.*
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TweaksScreen(
     viewModel: InsViewModel,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val signalStatus by viewModel.signalStatus.collectAsState()
-    val dispState by viewModel.displayState.collectAsState()
-    val displayCaps by viewModel.displayCaps.collectAsState()
-    val telemetryState by viewModel.telemetryState.collectAsState()
-    val perfState by viewModel.perfState.collectAsState()
-    val networkState by viewModel.networkState.collectAsState()
-    val isOverlayActive by viewModel.isFloatingOverlayActive.collectAsState()
-    val activeOverlayCount by viewModel.activeOverlayWindowsCount.collectAsState()
-    val freeformStatus by viewModel.freeformStatus.collectAsState()
-    val installedApps by viewModel.installedApps.collectAsState()
-    val isLoadingApps by viewModel.isLoadingInstalledApps.collectAsState()
-    val activeFloatingAppsCount by viewModel.activeFloatingAppsCount.collectAsState()
-    val hdCaptureResult by viewModel.hdCaptureResult.collectAsState()
-    val isHdRecording by viewModel.isHdRecording.collectAsState()
+    val privilegeStatus by viewModel.privilegeStatus.collectAsState()
     val adbStatusMessage by viewModel.adbStatusMessage.collectAsState()
     val isAdbBusy by viewModel.isAdbBusy.collectAsState()
-    val privilegeStatus by viewModel.privilegeStatus.collectAsState()
-    var adbPairPort by remember { mutableStateOf("") }
-    var adbPairCode by remember { mutableStateOf("") }
-    var adbConnPort by remember { mutableStateOf("") }
+    val isAutoPairing by viewModel.adbAutoPairingActive.collectAsState()
+    val displayCaps by viewModel.displayCaps.collectAsState()
+    val displayState by viewModel.displayState.collectAsState()
+    val perfState by viewModel.perfState.collectAsState()
+    val telemetry by viewModel.telemetryState.collectAsState()
     val gameBoostResult by viewModel.gameBoostResult.collectAsState()
     val gameBoostTarget by viewModel.gameBoostTarget.collectAsState()
     val isGameBoostBusy by viewModel.isGameBoostBusy.collectAsState()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedTabApps by remember { mutableStateOf("ALL") }
+    var pairPort by remember { mutableStateOf("") }
+    var pairCode by remember { mutableStateOf("") }
+    var showManual by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (installedApps.isEmpty()) {
-            viewModel.loadInstalledApps()
-        }
-    }
-
-    var measuredTouchHz by remember { mutableIntStateOf(120) }
-    var touchTouchCount by remember { mutableIntStateOf(0) }
-    var isTouchingTestPad by remember { mutableStateOf(false) }
-    var lastEventUptimeMs by remember { mutableLongStateOf(0L) }
+    val accessOk = privilegeStatus.isRooted || privilegeStatus.isShizukuAvailable ||
+        privilegeStatus.isAdbConnected || privilegeStatus.hasWriteSecureSettings
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(CyberVoid)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)
+            .background(SleekBackground)
+            .padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp)
     ) {
-
+        // ── Ringkasan akses ────────────────────────────────────────────────
         item {
-            CyberSectionTitle(
-                title = "PENGUNCI SINYAL 4G / 5G (NON-ROOT)",
-                icon = Icons.Default.Lock,
-                accentColor = NeonEmerald
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonEmerald, glowEffect = true) {
-
+            Spacer(Modifier.height(6.dp))
+            InsCard(padding = 16.dp) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.SignalCellularAlt,
-                            contentDescription = null,
-                            tint = NeonEmerald,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = "Kunci Sinyal 4G / 5G Only",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TermWhite,
-                            fontWeight = FontWeight.Bold
+                            if (accessOk) "Akses sistem aktif" else "Akses sistem terbatas",
+                            color = SleekTextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = Lexend
                         )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(NeonEmerald.copy(alpha = 0.2f))
-                            .border(1.dp, NeonEmerald, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
+                        Spacer(Modifier.height(3.dp))
                         Text(
-                            text = "100% WORK NO ROOT",
-                            color = NeonEmerald,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Kunci jaringan HP Anda ke 4G (LTE Only) atau 5G (NR Only) secara permanen agar sinyal tidak pernah drop ke 3G atau 2G/E di tempat minim sinyal.",
-                    color = TermMuted,
-                    fontSize = 11.sp
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                    onClick = { viewModel.launchRadioInfo(context) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("btn_launch_radio_info"),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonEmerald,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = Color.Black
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "🎯 BUKA MENU KUNCI SINYAL (RADIO INFO)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color.Black
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { viewModel.launchNetworkOperatorSettings(context) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .testTag("btn_operator_settings"),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, NeonCyan),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonCyan)
-                    ) {
-                        Icon(imageVector = Icons.Default.CellTower, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "JARINGAN",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { viewModel.launchWifiSettings(context) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .testTag("btn_wifi_settings"),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, NeonEmerald),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonEmerald)
-                    ) {
-                        Icon(imageVector = Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "WI-FI",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { viewModel.launchDataRoamingSettings(context) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .testTag("btn_apn_settings"),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CyberBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TermWhite)
-                    ) {
-                        Icon(imageVector = Icons.Default.SettingsInputAntenna, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "APN",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(CyberSurfaceDark)
-                        .border(1.dp, CyberBorder, RoundedCornerShape(8.dp))
-                        .padding(12.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "📋 PANDUAN CARA KUNCI SINYAL:",
-                            color = NeonAmber,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        GuideStepItem(number = "1", text = "Ketuk tombol hijau 'BUKA MENU KUNCI SINYAL' di atas.")
-                        GuideStepItem(number = "2", text = "Di menu sistem yang terbuka, cari menu dropdown 'Set Preferred Network Type' (Atur Jenis Jaringan yang Disukai).")
-                        GuideStepItem(number = "3", text = "Pilih 'LTE only' untuk mengunci 4G permanen, atau 'NR only' untuk 5G murni.")
-                        GuideStepItem(number = "4", text = "Selesai! Sinyal Anda terkunci permanen tanpa bisa turun ke 3G/2G.")
-                    }
-                }
-            }
-        }
-
-        item {
-            CyberSectionTitle(
-                title = "MONITOR SINYAL & JARINGAN AKTIF",
-                icon = Icons.Default.NetworkCheck,
-                accentColor = NeonCyan
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonCyan) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = signalStatus.operatorName,
-                            color = TermWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${signalStatus.networkType} • ${if (signalStatus.isWifiConnected) "Wi-Fi: " + signalStatus.wifiSsid else "Koneksi Seluler"}",
-                            color = NeonCyan,
+                            when {
+                                privilegeStatus.isRooted -> "Root (${privilegeStatus.rootManager}) • semua tweak kernel tersedia"
+                                privilegeStatus.isShizukuAvailable -> "Shizuku UID 2000 • tweak sistem tanpa root"
+                                privilegeStatus.isAdbConnected -> "ADB nirkabel port ${privilegeStatus.adbPort} • UID 2000"
+                                privilegeStatus.hasWriteSecureSettings -> "WRITE_SECURE_SETTINGS diberikan • sebagian tweak aktif"
+                                else -> "Tanpa root/ADB, hanya pengaturan aplikasi & jaringan dasar"
+                            },
+                            color = SleekTextSecondary,
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = Lexend
                         )
                     }
-
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        for (i in 1..4) {
-                            val isActive = i <= signalStatus.signalBars
-                            Box(
-                                modifier = Modifier
-                                    .width(6.dp)
-                                    .height((8 + i * 5).dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(
-                                        if (isActive) {
-                                            when (signalStatus.signalBars) {
-                                                4 -> NeonEmerald
-                                                3 -> NeonCyan
-                                                2 -> NeonAmber
-                                                else -> NeonCrimson
-                                            }
-                                        } else CyberBorder
-                                    )
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SignalMetricTile(
-                        label = "KUAT SINYAL",
-                        value = "${signalStatus.signalDbm} dBm",
-                        subValue = "${signalStatus.signalAsu} ASU",
-                        color = if (signalStatus.signalDbm > -90) NeonEmerald else NeonAmber,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SignalMetricTile(
-                        label = "LIVE PING (RTT)",
-                        value = "${signalStatus.livePingMs} ms",
-                        subValue = "Ke 1.1.1.1 (DNS)",
-                        color = if (signalStatus.livePingMs < 35) NeonEmerald else NeonCyan,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SignalMetricTile(
-                        label = "STATUS RADIO",
-                        value = if (signalStatus.isKeepAliveActive) "CONNECTED" else "STANDBY",
-                        subValue = if (signalStatus.isKeepAliveActive) "Anti-Sleep ON" else "Standard RRC",
-                        color = if (signalStatus.isKeepAliveActive) NeonEmerald else TermMuted,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        item {
-            CyberSectionTitle(
-                title = "STABILIZER SINYAL LOW & ANTI-RTO",
-                icon = Icons.Default.Bolt,
-                accentColor = NeonAmber
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonAmber) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Radio Keep-Alive Agresif & Anti-Jitter",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TermWhite,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Mencegah radio seluler & Wi-Fi tidur (dormancy). Mengunci radio dalam mode aktif (RRC_CONNECTED) konstan bebas RTO & ping stabil.",
-                            color = TermMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Switch(
-                        checked = signalStatus.isKeepAliveActive,
-                        onCheckedChange = { viewModel.toggleRadioKeepAlive(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = NeonAmber,
-                            checkedTrackColor = NeonAmber.copy(alpha = 0.3f),
-                            uncheckedTrackColor = CyberBorder
-                        ),
-                        modifier = Modifier.testTag("switch_radio_keep_alive")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(CyberSurfaceDark)
-                        .border(1.dp, if (signalStatus.isKeepAliveActive) NeonAmber.copy(alpha = 0.4f) else CyberBorder, RoundedCornerShape(8.dp))
-                        .padding(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Paket Keep-Alive Terkirim: ${signalStatus.packetsSent}",
-                                color = TermWhite,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Text(
-                                text = "Potensi RTO Dicegah: ${signalStatus.rtoPreventedCount}",
-                                color = NeonAmber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-
-                        Text(
-                            text = if (signalStatus.isKeepAliveActive) "● AKTIF (MENCEGAH SLEEP)" else "○ NONAKTIF",
-                            color = if (signalStatus.isKeepAliveActive) NeonAmber else TermMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Penguat Sinyal 1 ms (Ultra-Low Latency)",
-                                color = TermWhite,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(NeonEmerald.copy(alpha = 0.2f))
-                                    .border(1.dp, NeonEmerald, RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "TARGET 1 MS",
-                                    color = NeonEmerald,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Socket TCP_NODELAY + IP_TOS Low Delay. Menghilangkan buffering kernel agar transmisi paket langsung terkirim tanpa antrean Nagle.",
-                            color = TermMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Switch(
-                        checked = signalStatus.isUltraLowLatencyMode,
-                        onCheckedChange = { viewModel.toggleUltraLowLatencyPing(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = NeonEmerald,
-                            checkedTrackColor = NeonEmerald.copy(alpha = 0.3f),
-                            uncheckedTrackColor = CyberBorder
-                        ),
-                        modifier = Modifier.testTag("switch_ultra_low_latency")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Button(
-                    onClick = { viewModel.applyUltraSignalAndCinemaBoost() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .testTag("btn_boost_signal_max"),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonEmerald,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.NetworkCheck,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = Color.Black
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "AKTIFKAN SEMUA PENGUAT SINYAL & CARRIER AGGREGATION ⚡",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color.Black
-                    )
-                }
-            }
-        }
-
-        item {
-            CyberSectionTitle(
-                title = "JENDELA MENGAMBANG GAME HUD (MULTI-WINDOW)",
-                icon = Icons.Default.Layers,
-                accentColor = NeonCyan
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonCyan) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Pop-up Floating Window HUD",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TermWhite,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (isOverlayActive) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(NeonCyan.copy(alpha = 0.2f))
-                                        .border(1.dp, NeonCyan, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "$activeOverlayCount JENDELA AKTIF",
-                                        color = NeonCyan,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = "Jendela melayang yang bisa digeser di atas game/aplikasi. Dukungan multi-window: Anda dapat membuka lebih dari 1 jendela mengambang sekaligus!",
-                            color = TermMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Switch(
-                        checked = isOverlayActive,
-                        onCheckedChange = { viewModel.toggleFloatingOverlay(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = NeonCyan,
-                            checkedTrackColor = NeonCyan.copy(alpha = 0.3f),
-                            uncheckedTrackColor = CyberBorder
-                        ),
-                        modifier = Modifier.testTag("switch_floating_overlay")
-                    )
-                }
-
-                if (isOverlayActive) {
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { viewModel.addFloatingOverlayWindow() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .testTag("btn_add_floating_window"),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NeonCyan,
-                                contentColor = Color.Black
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = Color.Black
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "TAMBAH JENDELA (+1)",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = Color.Black
-                            )
-                        }
-
-                        Button(
-                            onClick = { viewModel.toggleFloatingOverlay(false) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .testTag("btn_close_all_floating"),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberSurfaceDark,
-                                contentColor = TermWhite
-                            ),
-                            border = BorderStroke(1.dp, NeonCrimson)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = NeonCrimson
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "TUTUP SEMUA",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = NeonCrimson
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            CyberSectionTitle(
-                title = "BUKA APLIKASI DI JENDELA MENGAMBANG (MULTI-APPS)",
-                icon = Icons.Default.Launch,
-                accentColor = NeonEmerald
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonEmerald) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Peluncur Multi-Jendela Bebas",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TermWhite,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(NeonEmerald.copy(alpha = 0.2f))
-                                        .border(1.dp, NeonEmerald, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = if (freeformStatus.isFreeformSupported) "FREEFORM SIAP" else "PERLU SETUP",
-                                        color = if (freeformStatus.isFreeformSupported) NeonEmerald else NeonAmber,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Buka TikTok, WhatsApp, YouTube, Game, dll secara bersamaan dalam jendela mengambang bebas yang bisa di-resize!",
-                                color = TermMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { viewModel.loadInstalledApps() },
-                            modifier = Modifier.testTag("btn_refresh_installed_apps")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Refresh Apps",
-                                tint = NeonEmerald
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Surface(
-                        color = CyberSurfaceDark,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CyberBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Status: ${freeformStatus.activeMode}",
-                                    color = if (freeformStatus.isFreeformSupported) NeonEmerald else NeonAmber,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                if (!freeformStatus.isForceResizableEnabled) {
-                                    Button(
-                                        onClick = { viewModel.enableFreeformSystemWide() },
-                                        shape = RoundedCornerShape(6.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = NeonEmerald.copy(alpha = 0.2f),
-                                            contentColor = NeonEmerald
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                        modifier = Modifier.height(28.dp)
-                                    ) {
-                                        Text("AKTIFKAN", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-
-                            if (!freeformStatus.isForceResizableEnabled) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Opsi Pengembang: Aktifkan 'Paksa aktivitas dapat diubah ukurannya' & 'Aktifkan jendela freeform'",
-                                        color = TermMuted,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    OutlinedButton(
-                                        onClick = { viewModel.copyFreeformAdbCommand(context) },
-                                        shape = RoundedCornerShape(6.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(26.dp)
-                                    ) {
-                                        Text("SALIN ADB", fontSize = 9.sp, color = TermWhite)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Cari aplikasi (contoh: WhatsApp, TikTok, YouTube)...", fontSize = 11.sp, color = TermMuted) },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = TermMuted, modifier = Modifier.size(16.dp))
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear", tint = TermMuted, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = NeonEmerald,
-                            unfocusedBorderColor = CyberBorder,
-                            focusedContainerColor = CyberSurfaceDark,
-                            unfocusedContainerColor = CyberSurfaceDark,
-                            focusedTextColor = TermWhite,
-                            unfocusedTextColor = TermWhite
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (isLoadingApps) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = NeonEmerald,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Memindai aplikasi di perangkat...", color = TermMuted, fontSize = 12.sp)
-                        }
-                    } else {
-                        val filtered = installedApps.filter {
-                            searchQuery.isEmpty() || it.appName.contains(searchQuery, ignoreCase = true) || it.packageName.contains(searchQuery, ignoreCase = true)
-                        }.take(25)
-
-                        if (filtered.isEmpty()) {
-                            Text(
-                                text = if (installedApps.isEmpty()) "Tekan ikon refresh di atas untuk memuat daftar aplikasi." else "Tidak ada aplikasi yang cocok.",
-                                color = TermMuted,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        } else {
-                            Text(
-                                text = "PILIH APLIKASI UNTUK DIBUKA MELAYANG (${filtered.size} ditampilkan):",
-                                color = NeonEmerald,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (app in filtered) {
-                                    Surface(
-                                        color = CyberSurfaceDark,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, CyberBorder.copy(alpha = 0.6f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .clip(CircleShape)
-                                                        .background(CyberVoid)
-                                                        .border(1.dp, CyberBorder, CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Apps,
-                                                        contentDescription = null,
-                                                        tint = NeonEmerald,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Column {
-                                                    Text(
-                                                        text = app.appName,
-                                                        color = TermWhite,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1
-                                                    )
-                                                    Text(
-                                                        text = app.packageName,
-                                                        color = TermMuted,
-                                                        fontSize = 10.sp,
-                                                        maxLines = 1,
-                                                        fontFamily = FontFamily.Monospace
-                                                    )
-                                                }
-                                            }
-
-                                            Button(
-                                                onClick = { viewModel.launchAppInFloatingWindow(app) },
-                                                shape = RoundedCornerShape(6.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = NeonEmerald,
-                                                    contentColor = Color.Black
-                                                ),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                modifier = Modifier.height(30.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.OpenInNew,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(12.dp),
-                                                    tint = Color.Black
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "BUKA MELAYANG",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    color = Color.Black
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            CyberSectionTitle(
-                title = "HD SCREENSHOT & REKAMAN (NATIVE RES)",
-                icon = Icons.Default.PhotoCamera,
-                accentColor = NeonCyan
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonCyan) {
-                Text(
-                    text = "Screenshot PNG lossless di resolusi panel penuh (tanpa downscale, tidak pecah saat di-zoom). Rekaman MP4 H.264 bitrate tinggi.\n\nTips: tambahkan tile \"HD Screenshot\" di panel Quick Settings (edit panel → tahan & geser) supaya bisa screenshot HD sekali tap seperti tombol sistem.",
-                    color = TermMuted,
-                    fontSize = 11.sp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.captureHdScreenshot() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .testTag("btn_hd_screenshot"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberSurfaceDark,
-                            contentColor = TermWhite
-                        ),
-                        border = BorderStroke(1.dp, NeonCyan)
-                    ) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCyan)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("SCREENSHOT HD", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                    Button(
-                        onClick = { viewModel.toggleHdRecording(!isHdRecording) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .testTag("btn_hd_record"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isHdRecording) NeonCrimson.copy(alpha = 0.25f) else CyberSurfaceDark,
-                            contentColor = TermWhite
-                        ),
-                        border = BorderStroke(1.dp, if (isHdRecording) NeonCrimson else NeonCyan)
-                    ) {
-                        Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (isHdRecording) NeonCrimson else NeonCyan)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isHdRecording) "STOP REKAM" else "REKAM HD", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                }
-                hdCaptureResult?.let { result ->
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = result.message,
-                        color = if (result.isSuccess) NeonEmerald else NeonCrimson,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-        }
-
-        item {
-            CyberSectionTitle(
-                title = "ADB NIRKABEL (TANPA ROOT)",
-                icon = Icons.Default.Wifi,
-                accentColor = NeonAmber
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonAmber) {
-                Text(
-                    text = "Mode akses: ${privilegeStatus.activeExecutionMode}",
-                    color = NeonAmber,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    text = "ADB tersambung: ${if (privilegeStatus.isAdbConnected) "YA (port ${privilegeStatus.adbPort})" else "BELUM"}",
-                    color = if (privilegeStatus.isAdbConnected) NeonEmerald else TermMuted,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // ── Mode otomatis ala Shizuku: cari port via mDNS, minta kode lewat notifikasi ──
-                Button(
-                    onClick = { viewModel.startAdbAutoPairing() },
-                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("btn_adb_autopair"),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonAmber.copy(alpha = 0.22f),
-                        contentColor = TermWhite
-                    ),
-                    border = BorderStroke(1.dp, NeonAmber)
-                ) {
-                    Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonAmber)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("PAIR OTOMATIS (KODE VIA NOTIFIKASI)", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { viewModel.openWirelessDebuggingSettings() },
-                        modifier = Modifier.weight(1f).height(38.dp).testTag("btn_adb_open_wd"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                        border = BorderStroke(1.dp, NeonCyan)
-                    ) {
-                        Text("BUKA WIRELESS DEBUGGING", fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                    Button(
-                        onClick = { viewModel.stopAdbAutoPairing() },
-                        modifier = Modifier.height(38.dp).testTag("btn_adb_stop_pair"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                        border = BorderStroke(1.dp, NeonCrimson)
-                    ) {
-                        Text("STOP", fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Mode otomatis: app mencari port pairing sendiri, lalu kode diminta lewat notifikasi (tarik notifikasi → ketik 6 digit → KIRIM KODE). Cara manual ada di bawah.",
-                    color = TermMuted,
-                    fontSize = 10.sp
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Aktifkan 'Wireless debugging' + 'Pair device with pairing code' di Opsi Pengembang. Port pairing BEDA dengan port koneksi.",
-                    color = TermMuted,
-                    fontSize = 10.sp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = adbPairPort,
-                        onValueChange = { adbPairPort = it },
-                        label = { Text("Port pairing", fontSize = 10.sp) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("field_adb_pair_port")
-                    )
-                    OutlinedTextField(
-                        value = adbPairCode,
-                        onValueChange = { adbPairCode = it },
-                        label = { Text("Kode 6 digit", fontSize = 10.sp) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("field_adb_pair_code")
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = { viewModel.adbPair(adbPairPort, adbPairCode) },
-                    enabled = !isAdbBusy,
-                    modifier = Modifier.fillMaxWidth().height(40.dp).testTag("btn_adb_pair"),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                    border = BorderStroke(1.dp, NeonAmber)
-                ) {
-                    Text("PAIR PERANGKAT", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = adbConnPort,
-                    onValueChange = { adbConnPort = it },
-                    label = { Text("Port koneksi (opsional)", fontSize = 10.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("field_adb_conn_port")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { viewModel.adbAutoConnect() },
-                        enabled = !isAdbBusy,
-                        modifier = Modifier.weight(1f).height(40.dp).testTag("btn_adb_auto"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                        border = BorderStroke(1.dp, NeonEmerald)
-                    ) {
-                        Text("AUTO CONNECT", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                    Button(
-                        onClick = { viewModel.adbConnect(adbConnPort) },
-                        enabled = !isAdbBusy,
-                        modifier = Modifier.weight(1f).height(40.dp).testTag("btn_adb_connect"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                        border = BorderStroke(1.dp, NeonCyan)
-                    ) {
-                        Text("CONNECT", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = { viewModel.adbGrantSecureSettings() },
-                    enabled = !isAdbBusy && privilegeStatus.isAdbConnected,
-                    modifier = Modifier.fillMaxWidth().height(40.dp).testTag("btn_adb_grant"),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                    border = BorderStroke(1.dp, NeonViolet)
-                ) {
-                    Text("GRANT WRITE_SECURE_SETTINGS", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                }
-                adbStatusMessage?.let { msg ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = msg, color = NeonCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-        }
-
-        item {
-            CyberSectionTitle(
-                title = "FPS & REFRESH RATE LAYAR",
-                icon = Icons.Default.Speed,
-                accentColor = NeonViolet
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonViolet) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Frekuensi Layar (Refresh Rate)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TermWhite,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Layar Terdeteksi: ${displayCaps.maxHardwareRefreshRate}Hz Maksimal",
-                            color = NeonViolet,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-
+                    Spacer(Modifier.width(10.dp))
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(NeonViolet.copy(alpha = 0.2f))
-                            .border(1.dp, NeonViolet, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (accessOk) AccentSoft else SleekSurface)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = "${dispState.refreshRateHz}Hz AKTIF",
-                            color = NeonViolet,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            if (accessOk) "SIAP" else "BELUM",
+                            color = if (accessOk) Accent else SleekTextSubtle,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = Mono
                         )
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AccessPill("Root", privilegeStatus.isRooted)
+                    AccessPill("Shizuku", privilegeStatus.isShizukuAvailable)
+                    AccessPill("ADB", privilegeStatus.isAdbConnected)
+                    AccessPill("Settings", privilegeStatus.hasWriteSecureSettings)
+                }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(12.dp))
+        // ── ADB nirkabel ──────────────────────────────────────────────────
+        item { SectionLabel("ADB nirkabel", if (isAutoPairing) "mencari…" else null) }
+        item {
+            InsCard {
+                Text(
+                    "Hubungkan lewat Wireless Debugging bawaan Android (tanpa PC, tanpa root).",
+                    color = SleekTextSecondary,
+                    fontSize = 12.sp,
+                    fontFamily = Lexend
+                )
+                Spacer(Modifier.height(12.dp))
 
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton(
+                        text = if (isAutoPairing) "Mencari…" else "Pair otomatis",
+                        onClick = {
+                            if (isAutoPairing) viewModel.stopAdbAutoPairing() else viewModel.startAdbAutoPairing()
+                        },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Wifi
+                    )
+                    SecondaryButton(
+                        text = "Auto connect",
+                        onClick = { viewModel.adbAutoConnect() },
+                        modifier = Modifier.weight(1f),
+                        enabled = !isAdbBusy
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton(
+                        text = "Wireless debugging",
+                        onClick = { viewModel.openWirelessDebuggingSettings() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = if (showManual) "Tutup manual" else "Input manual",
+                        onClick = { showManual = !showManual },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (showManual) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = pairPort,
+                            onValueChange = { pairPort = it.filter { c -> c.isDigit() } },
+                            label = { Text("Port pairing", fontSize = 11.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f).testTag("field_adb_pair_port"),
+                            colors = insFieldColors()
+                        )
+                        OutlinedTextField(
+                            value = pairCode,
+                            onValueChange = { pairCode = it.filter { c -> c.isDigit() }.take(6) },
+                            label = { Text("Kode 6 digit", fontSize = 11.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f).testTag("field_adb_pair_code"),
+                            colors = insFieldColors()
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryButton(
+                        text = "Pair perangkat",
+                        onClick = { viewModel.adbPair(pairPort, pairCode) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isAdbBusy && pairPort.isNotBlank() && pairCode.length == 6,
+                        icon = Icons.Rounded.Check
+                    )
+                }
+
+                adbStatusMessage?.let { msg ->
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SleekSurface)
+                            .border(1.dp, SleekBorder, RoundedCornerShape(10.dp))
+                            .padding(11.dp)
+                    ) {
+                        Text(msg, color = SleekTextSecondary, fontSize = 11.5.sp, lineHeight = 17.sp, fontFamily = Mono)
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val availableHz = listOf(60, 90, 120, 144)
-                    availableHz.forEach { hz ->
-                        val isSelected = dispState.refreshRateHz == hz
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSelected) NeonViolet.copy(alpha = 0.25f) else CyberSurfaceDark)
-                                .border(1.dp, if (isSelected) NeonViolet else CyberBorder, RoundedCornerShape(8.dp))
-                                .clickable { viewModel.setDisplayRefreshRate(hz) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${hz}Hz",
-                                color = if (isSelected) NeonViolet else TermWhite,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
+                    Text("Belum bisa membuka Opsi Pengembang?", color = SleekTextSubtle, fontSize = 11.sp, fontFamily = Lexend)
+                    TextButton(onClick = { showGuide = !showGuide }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(if (showGuide) "Tutup" else "Lihat cara", color = Accent, fontSize = 11.sp, fontFamily = Lexend)
+                    }
+                }
+                if (showGuide) {
+                    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        GuideStep("1", "Pengaturan → Tentang ponsel → ketuk “Nomor bentukan” 7×. Masukkan PIN/pola jika diminta.")
+                        GuideStep("2", "Kembali → Sistem → Opsi Pengembang → aktifkan “Wireless debugging”.")
+                        GuideStep("3", "Masuk “Wireless debugging” → “Pair device with pairing code” → salin port & 6 digit kode.")
+                        GuideStep("4", "Di sini: ketuk “Input manual”, isi port + kode, lalu “Pair perangkat”. Setelah itu tekan “Auto connect”.")
+                        TextButton(onClick = { viewModel.launchDeveloperSettings(viewModel.getApplication()) }) {
+                            Text("Buka Opsi Pengembang", color = Accent, fontSize = 11.5.sp, fontFamily = Lexend)
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+                SettingRow(
+                    title = "Grant WRITE_SECURE_SETTINGS",
+                    subtitle = "Izinkan app menulis pengaturan sistem tanpa root (via ADB)",
+                    onClick = {
+                        if (privilegeStatus.isAdbConnected) viewModel.adbGrantSecureSettings()
+                    },
+                    trailing = {
+                        Text(
+                            if (privilegeStatus.hasWriteSecureSettings) "Aktif" else if (privilegeStatus.isAdbConnected) "Buka" else "Butuh ADB",
+                            color = if (privilegeStatus.hasWriteSecureSettings) SleekMint else SleekTextSubtle,
+                            fontSize = 11.sp,
+                            fontFamily = Mono
+                        )
+                    }
+                )
+            }
+        }
 
-                Button(
-                    onClick = { viewModel.launchDeveloperSettings(context) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .testTag("btn_dev_options"),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CyberSurfaceDark,
-                        contentColor = TermWhite
-                    ),
-                    border = BorderStroke(1.dp, NeonViolet)
-                ) {
-                    Icon(imageVector = Icons.Default.DeveloperMode, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonViolet)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "BUKA OPSI PENGEMBANG (DEV OPTIONS)",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = TermWhite
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
+        // ── Game boost ────────────────────────────────────────────────────
+        item { SectionLabel("Game boost", "real-time readback") }
+        item {
+            InsCard {
                 Text(
-                    text = "Tip: Ubah 'Skala animasi jendela/transisi' ke 0.5x dan aktifkan 'Paksa refresh rate puncak'.",
-                    color = TermMuted,
-                    fontSize = 10.sp
+                    "Memakai Game Mode API Android 12+, battery whitelist, dan animasi 0.5×. Butuh Shizuku/ADB untuk hasil penuh.",
+                    color = SleekTextSecondary,
+                    fontSize = 12.sp,
+                    fontFamily = Lexend
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // ── GAME ANTI-STUTTER (nyata, via Shizuku/ADB/root) ───────────────
-                CyberSectionTitle(
-                    title = "GAME ANTI-STUTTER (ANTI MACET & DELAY)",
-                    icon = Icons.Default.SportsEsports,
-                    accentColor = NeonEmerald
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Memakai Game Mode API + battery whitelist resmi Android (jalan via Shizuku/ADB, tanpa root). Game tidak lagi dibekukan sistem saat main -> frame drop/macet berkurang.",
-                    color = TermMuted,
-                    fontSize = 10.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = gameBoostTarget,
                     onValueChange = { viewModel.setGameBoostTarget(it) },
-                    label = { Text("Paket game (opsional, mis. com.miHoYo.GenshinImpact)", fontSize = 9.sp) },
+                    placeholder = { Text("com.mobile.legends", fontSize = 12.sp, color = SleekTextSubtle) },
+                    label = { Text("Paket game (opsional)", fontSize = 11.sp) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("field_game_boost_target")
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = insFieldColors()
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton(
+                        text = if (isGameBoostBusy) "Memproses…" else "Boost",
                         onClick = { viewModel.applyGameBoostNow() },
+                        modifier = Modifier.weight(1f),
                         enabled = !isGameBoostBusy,
-                        modifier = Modifier.weight(1f).height(40.dp).testTag("btn_game_boost_apply"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonEmerald.copy(alpha = 0.2f), contentColor = TermWhite),
-                        border = BorderStroke(1.dp, NeonEmerald)
-                    ) {
-                        Text("BOOST SEKARANG", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                    Button(
+                        icon = Icons.Rounded.Bolt
+                    )
+                    SecondaryButton(
+                        text = "Deteksi",
                         onClick = { viewModel.detectForegroundGame() },
-                        enabled = !isGameBoostBusy,
-                        modifier = Modifier.height(40.dp).testTag("btn_game_boost_detect"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                        border = BorderStroke(1.dp, NeonCyan)
-                    ) {
-                        Text("DETEKSI", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                    Button(
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "Revert",
                         onClick = { viewModel.revertGameBoostNow() },
-                        enabled = !isGameBoostBusy,
-                        modifier = Modifier.height(40.dp).testTag("btn_game_boost_revert"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberSurfaceDark, contentColor = TermWhite),
-                        border = BorderStroke(1.dp, NeonCrimson)
-                    ) {
-                        Text("REVERT", fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
+                        modifier = Modifier.weight(1f),
+                        danger = true
+                    )
                 }
                 gameBoostResult?.let { result ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = result.message,
-                        color = if (result.isSuccess) NeonEmerald else NeonCrimson,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Unlock Grafis Game & Anti-Lag",
-                            color = TermWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (dispState.isGameGraphicUnlockerActive)
-                                "Grafis Ultra & 90/120 FPS Terbuka (Bypass GOS/Joyose)"
-                            else "Bypass frame limiter & driver GPU sistem aktif",
-                            color = if (dispState.isGameGraphicUnlockerActive) NeonEmerald else TermMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Switch(
-                        checked = dispState.isGameGraphicUnlockerActive,
-                        onCheckedChange = { viewModel.toggleGameGraphicUnlocker(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = NeonViolet,
-                            checkedTrackColor = NeonViolet.copy(alpha = 0.3f),
-                            uncheckedTrackColor = CyberBorder
-                        ),
-                        modifier = Modifier.testTag("switch_game_graphic_unlocker")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.applyCreateBufferAndHaloSmooth() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("btn_anti_lag_buffer"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberSurfaceDark,
-                            contentColor = TermWhite
-                        ),
-                        border = BorderStroke(1.dp, if (dispState.isAntiLagTripleBufferingActive) NeonEmerald else CyberBorder)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = if (dispState.isAntiLagTripleBufferingActive) NeonEmerald else TermMuted
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "FIX DELAY & MACET",
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (dispState.isAntiLagTripleBufferingActive) NeonEmerald else TermWhite
-                        )
-                    }
-
-                    Button(
-                        onClick = { viewModel.toggleAntiLagTripleBuffering(!dispState.isAntiLagTripleBufferingActive) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("btn_triple_buffer"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberSurfaceDark,
-                            contentColor = TermWhite
-                        ),
-                        border = BorderStroke(1.dp, if (dispState.isAntiLagTripleBufferingActive) NeonViolet else CyberBorder)
-                    ) {
-                        Text(
-                            text = if (dispState.isAntiLagTripleBufferingActive) "BUFFER 3X [ON]" else "TRIPLE BUFFER",
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (dispState.isAntiLagTripleBufferingActive) NeonViolet else TermWhite
-                        )
-                    }
+                    Spacer(Modifier.height(12.dp))
+                    ResultBlock(result.message, result.isSuccess)
                 }
             }
         }
 
+        // ── Display ───────────────────────────────────────────────────────
+        item { SectionLabel("Layar & fps", "panel ${displayCaps.maxHardwareRefreshRate}Hz") }
         item {
-            CyberSectionTitle(
-                title = "TESTER TOUCH SAMPLING & SENSITIVITAS",
-                icon = Icons.Default.TouchApp,
-                accentColor = NeonCyan
-            )
-        }
-
-        item {
-            CyberCard(borderColor = NeonCyan) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Uji Polling Rate Touch Layar",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TermWhite,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Geser jari di touchpad bawah untuk mengukur respon hardware digitizer nyata.",
-                            color = TermMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "${measuredTouchHz}Hz",
-                            color = NeonCyan,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = "TERUKUR",
-                            color = TermMuted,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(110.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isTouchingTestPad) NeonCyan.copy(alpha = 0.12f) else CyberSurfaceDark)
-                        .border(1.dp, if (isTouchingTestPad) NeonCyan else CyberBorder, RoundedCornerShape(10.dp))
-                        .pointerInteropFilter { motionEvent ->
-                            when (motionEvent.actionMasked) {
-                                MotionEvent.ACTION_DOWN -> {
-                                    isTouchingTestPad = true
-                                    lastEventUptimeMs = motionEvent.eventTime
-                                    touchTouchCount = 0
-                                    true
-                                }
-                                MotionEvent.ACTION_MOVE -> {
-                                    val now = motionEvent.eventTime
-                                    val delta = now - lastEventUptimeMs
-                                    if (delta > 0) {
-                                        val instantHz = (1000f / delta).toInt().coerceIn(60, 600)
-
-                                        measuredTouchHz = ((measuredTouchHz * 0.7f) + (instantHz * 0.3f)).toInt()
-                                        lastEventUptimeMs = now
-                                        touchTouchCount++
-                                    }
-                                    true
-                                }
-                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                    isTouchingTestPad = false
-                                    true
-                                }
-                                else -> false
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Default.TouchApp,
-                            contentDescription = null,
-                            tint = if (isTouchingTestPad) NeonCyan else TermMuted,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (isTouchingTestPad) "Sedang Mengukur: ${measuredTouchHz}Hz ($touchTouchCount Sampel)" else "GESER JARI DI SINI UNTUK UJI TOUCH HZ",
-                            color = if (isTouchingTestPad) NeonCyan else TermMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.launchPointerSpeedSettings(context) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .testTag("btn_pointer_speed"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberSurfaceDark,
-                            contentColor = TermWhite
-                        ),
-                        border = BorderStroke(1.dp, NeonCyan)
-                    ) {
-                        Icon(imageVector = Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(15.dp), tint = NeonCyan)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "KECEPATAN PENUNJUK",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-
-                    Button(
-                        onClick = { viewModel.signalLocker.launchAccessibilitySettings() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .testTag("btn_accessibility"),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberSurfaceDark,
-                            contentColor = TermWhite
-                        ),
-                        border = BorderStroke(1.dp, CyberBorder)
-                    ) {
-                        Icon(imageVector = Icons.Default.Accessibility, contentDescription = null, modifier = Modifier.size(15.dp), tint = TermWhite)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "TOUCH DELAY",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
+            InsCard {
                 Text(
-                    text = "Atur Rasio Polling Sentuhan (Scroll & Game):",
-                    color = TermMuted,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
+                    "Mode yang didukung panel: ${displayCaps.supportedRefreshRates.joinToString(", ") { "${it}Hz" }}",
+                    color = SleekTextSecondary,
+                    fontSize = 12.sp,
+                    fontFamily = Lexend
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(120 to "120Hz", 240 to "240Hz", 360 to "360Hz", 480 to "480Hz").forEach { (hz, label) ->
-                        val isSelected = dispState.touchSamplingRatioHz == hz
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isSelected) NeonCyan.copy(alpha = 0.25f) else CyberSurfaceDark)
-                                .border(1.dp, if (isSelected) NeonCyan else CyberBorder, RoundedCornerShape(6.dp))
-                                .clickable { viewModel.setTouchSamplingRatio(hz) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (isSelected) NeonCyan else TermWhite,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(60, 90, 120).forEach { hz ->
+                        val supported = displayCaps.supportedRefreshRates.any { it >= hz } || hz == 60
+                        InsChip(
+                            text = "${hz}Hz",
+                            selected = displayState.refreshRateHz == hz,
+                            onClick = if (supported) ({ viewModel.setDisplayRefreshRate(hz) }) else null
+                        )
                     }
+                    InsChip(
+                        text = "Reset",
+                        selected = false,
+                        onClick = { viewModel.fallbackFpsToDefault() }
+                    )
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Refresh rate tidak bisa melebihi panel: ${displayCaps.maxHardwareRefreshRate}Hz.",
+                    color = SleekTextSubtle,
+                    fontSize = 11.sp,
+                    fontFamily = Lexend
+                )
+                Spacer(Modifier.height(6.dp))
+                SettingRow(
+                    title = "Unlock grafis game",
+                    subtitle = "Game Mode + animasi cepat (bukan klaim 144 FPS palsu)",
+                    onClick = { viewModel.applyGameGraphicUnlocker() }
+                )
+                DividerLine()
+                SettingRow(
+                    title = "Touch sampling",
+                    subtitle = "Pointer speed & long-press (sysfs hanya bila root)",
+                    value = "${displayState.touchSamplingRatioHz}Hz",
+                    onClick = { viewModel.applyRealTouchOptimization(360) }
+                )
+            }
+        }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(
-                    onClick = { viewModel.applyRealTouchOptimization(dispState.touchSamplingRatioHz) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .testTag("btn_apply_touch_tweak"),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonCyan,
-                        contentColor = Color.Black
+        // ── Jaringan ──────────────────────────────────────────────────────
+        item { SectionLabel("Jaringan & ping", "uji nyata") }
+        item {
+            InsCard {
+                Text(
+                    "Ping diukur nyata (TCP 443). Kernel TCP hanya diubah bila ada root/Shizuku, dan hasilnya dibaca ulang.",
+                    color = SleekTextSecondary,
+                    fontSize = 12.sp,
+                    fontFamily = Lexend
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton(
+                        text = "Stabilkan ping",
+                        onClick = { viewModel.applyUltraSignalAndCinemaBoost() },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Speed
                     )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.TouchApp,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = Color.Black
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "TERAPKAN SENTUHAN LICIN & RESPON CEPAT (${dispState.touchSamplingRatioHz}Hz)",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color.Black
+                    SecondaryButton(
+                        text = "Bersihkan cache",
+                        onClick = { viewModel.runQuickCacheCleanup() },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
+        // ── Sistem ────────────────────────────────────────────────────────
+        item { SectionLabel("Sistem") }
         item {
-            CyberSectionTitle(
-                title = "OPTIMISASI RAM & MEMORI",
-                icon = Icons.Default.Memory,
-                accentColor = NeonCrimson
+            InsCard(padding = 6.dp) {
+                SettingRow(
+                    title = "HD Screenshot",
+                    subtitle = "Simpan PNG resolusi panel penuh",
+                    onClick = { viewModel.captureHdScreenshot() },
+                    trailing = { Icon(Icons.Rounded.PhotoCamera, null, tint = SleekTextSubtle, modifier = Modifier.size(18.dp)) }
+                )
+                DividerLine()
+                SettingRow(
+                    title = "Perbarui status akses",
+                    subtitle = "Baca ulang root/Shizuku/ADB",
+                    onClick = { viewModel.refreshPrivilegeStatus() },
+                    trailing = { Icon(Icons.Rounded.Refresh, null, tint = SleekTextSubtle, modifier = Modifier.size(18.dp)) }
+                )
+                DividerLine()
+                SettingRow(
+                    title = "Ulangi panduan & izin",
+                    subtitle = "Tampilkan lagi onboarding",
+                    onClick = { viewModel.resetOnboarding() },
+                    trailing = { Icon(Icons.Rounded.ExpandMore, null, tint = SleekTextSubtle, modifier = Modifier.size(18.dp)) }
+                )
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "Angka di atas dibaca langsung dari perangkat. Yang tidak tersedia ditandai “—” alih-alih angka palsu.",
+                color = SleekTextSubtle,
+                fontSize = 10.5.sp,
+                lineHeight = 16.sp,
+                fontFamily = Lexend
             )
-        }
-
-        item {
-            CyberCard(borderColor = NeonCrimson) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Pembersih RAM & Cache Proses",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TermWhite,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "RAM Terpakai: ${telemetryState.ramUsedMb}MB / ${telemetryState.ramTotalMb}MB (${telemetryState.ramUsagePercent}%)",
-                            color = NeonCrimson,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Button(
-                    onClick = { viewModel.runQuickCacheCleanup() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .testTag("btn_quick_clean_ram"),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonCrimson,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(imageVector = Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "BERSIHKAN RAM & CACHE SEKARANG ⚡",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color.White
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Auto-Clear Cache Otomatis",
-                            color = TermWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (perfState.isAutoCacheClearDaemonActive)
-                                "Daemon aktif di latar belakang (Setiap ${perfState.autoCacheClearIntervalSec}s)"
-                            else "Pembersihan berkala di latar belakang mati",
-                            color = if (perfState.isAutoCacheClearDaemonActive) NeonEmerald else TermMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Switch(
-                        checked = perfState.isAutoCacheClearDaemonActive,
-                        onCheckedChange = { viewModel.toggleAutoCacheClearDaemon(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = NeonCrimson,
-                            checkedTrackColor = NeonCrimson.copy(alpha = 0.3f),
-                            uncheckedTrackColor = CyberBorder
-                        ),
-                        modifier = Modifier.testTag("switch_auto_cache_daemon")
-                    )
-                }
-
-                if (perfState.isAutoCacheClearDaemonActive) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(30 to "30d", 60 to "1m", 120 to "2m", 300 to "5m").forEach { (sec, label) ->
-                            val isSel = perfState.autoCacheClearIntervalSec == sec
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(32.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (isSel) NeonCrimson.copy(alpha = 0.25f) else CyberSurfaceDark)
-                                    .border(1.dp, if (isSel) NeonCrimson else CyberBorder, RoundedCornerShape(6.dp))
-                                    .clickable { viewModel.setAutoCacheClearInterval(sec) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (isSel) NeonCrimson else TermWhite,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Total Dibersihkan: ${perfState.totalFreedAccumulatedMb} MB (${perfState.autoCleanCount}x pembersihan)",
-                        color = TermMuted,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun GuideStepItem(number: String, text: String) {
-    Row(verticalAlignment = Alignment.Top) {
+private fun AccessPill(label: String, ok: Boolean) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(SleekSurface)
+            .border(1.dp, if (ok) Accent.copy(alpha = 0.35f) else SleekBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
-            modifier = Modifier
+            Modifier
+                .size(5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (ok) SleekMint else SleekTextSubtle)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = if (ok) SleekTextPrimary else SleekTextSubtle, fontSize = 10.5.sp, fontFamily = Mono)
+    }
+}
+
+@Composable
+private fun GuideStep(num: String, text: String) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 9.dp)) {
+        Box(
+            Modifier
                 .size(18.dp)
-                .clip(CircleShape)
-                .background(NeonAmber),
+                .clip(RoundedCornerShape(999.dp))
+                .background(SleekSurfaceCardElevated),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = number,
-                color = Color.Black,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Text(num, color = Accent, fontSize = 9.5.sp, fontFamily = Mono)
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text,
-            color = TermWhite,
-            fontSize = 11.sp,
-            lineHeight = 15.sp
-        )
+        Spacer(Modifier.width(9.dp))
+        Text(text, color = SleekTextSecondary, fontSize = 11.5.sp, lineHeight = 17.sp, fontFamily = Lexend, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun SignalMetricTile(
-    label: String,
-    value: String,
-    subValue: String,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
+private fun ResultBlock(message: String, success: Boolean) {
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(CyberSurfaceDark)
-            .border(1.dp, CyberBorder, RoundedCornerShape(8.dp))
-            .padding(8.dp)
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(SleekContainerDark)
+            .border(1.dp, SleekBorder, RoundedCornerShape(10.dp))
+            .padding(11.dp)
     ) {
         Column {
             Text(
-                text = label,
-                color = TermMuted,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium
+                if (success) "Berhasil" else "Sebagian gagal",
+                color = if (success) SleekMint else SleekAmber,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = Mono
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                color = color,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(modifier = Modifier.height(1.dp))
-            Text(
-                text = subValue,
-                color = TermMuted,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            Spacer(Modifier.height(5.dp))
+            Text(message, color = SleekTextSecondary, fontSize = 11.5.sp, lineHeight = 17.sp, fontFamily = Mono)
         }
     }
 }
+
+@Composable
+private fun insFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = SleekTextPrimary,
+    unfocusedTextColor = SleekTextPrimary,
+    focusedBorderColor = Accent.copy(alpha = 0.6f),
+    unfocusedBorderColor = SleekBorder,
+    focusedLabelColor = Accent,
+    unfocusedLabelColor = SleekTextSubtle,
+    cursorColor = Accent,
+    focusedContainerColor = SleekSurface,
+    unfocusedContainerColor = SleekSurface
+)

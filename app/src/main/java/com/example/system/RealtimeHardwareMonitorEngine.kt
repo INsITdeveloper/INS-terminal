@@ -139,7 +139,7 @@ class RealtimeHardwareMonitorEngine(private val context: Context) {
         RealtimeHardwareData(
             cpuUsagePercent = cpuUsage,
             cpuCores = cores,
-            cpuTempC = cpuTemp ?: -1f,
+            cpuTempC = cpuTemp ?: Float.NaN,  // NaN = sensor tidak ada, UI menampilkan "—"
             ramUsedMb = usedRamMb,
             ramTotalMb = totalRamMb,
             ramUsagePercent = ramUsagePct,
