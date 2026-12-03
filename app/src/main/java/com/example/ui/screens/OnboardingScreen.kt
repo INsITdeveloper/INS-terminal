@@ -6,8 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,29 +34,38 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.InsViewModel
 import com.example.ui.theme.*
-import kotlinx.coroutines.launch
 
 /**
- * Onboarding singkat saat aplikasi pertama kali dibuka.
- * Tujuannya dua: minta izin yang memang dibutuhkan (storage/notifikasi), dan
- * mengantar user ke Wireless Debugging — bukan mengklaim "semua tweak bisa jalan"
- * tanpa izin.
+ * Onboarding saat aplikasi pertama kali dibuka.
+ *
+ * CATATAN PENTING (v1.13 build 2):
+ * Versi sebelumnya memakai `HorizontalPager`. Di beberapa perangkat pager
+ * melempar exception saat `animateScrollToPage` dipanggil dari coroutine
+ * (`rememberCoroutineScope`) sehingga tombol "Lanjut" mematikan aplikasi.
+ * Sekarang seluruh layar hanya memakai satu `Int` state + `when()`.
+ * Tidak ada pager, tidak ada coroutine untuk navigasi, tidak ada launcher izin
+ * di dalam Composable. Tombol "Lanjut" dijamin hanya mengubah satu angka.
  */
 @Composable
 fun OnboardingScreen(
     viewModel: InsViewModel,
     onDone: () -> Unit
 ) {
-    val pager = rememberPagerState(pageCount = { 3 })
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var page by remember { mutableIntStateOf(0) }
+    val totalPages = 3
 
-    // Izin diminta lewat MainActivity (satu pemilik launcher saja).
-    // SEBELUMNYA: launcher dideklarasikan juga di sini + dipanggil saat dialog izin
-    // masih terbuka -> "LifecycleOwner is attempting to register while current state
-    // is RESUMED" -> FORCE CLOSE persis di tombol Lanjut.
-    val requestEssentialPermissions: () -> Unit = {
-        runCatching { viewModel.requestEssentialRuntimePermissions() }
-        runCatching { viewModel.checkStoragePermission() }
+    val storageGranted by viewModel.isStoragePermissionGranted.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Selesai: selalu berhasil walau salah satu langkah ViewModel gagal. */
+    val finish: () -> Unit = {
+        runCatching { viewModel.completeOnboarding() }
+        runCatching { onDone() }
     }
 
     Column(
@@ -68,6 +76,7 @@ fun OnboardingScreen(
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 22.dp, vertical = 10.dp)
     ) {
+        // ── Header ──
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -87,17 +96,18 @@ fun OnboardingScreen(
                 fontFamily = Lexend,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { onDone() }
+                    .clickable { finish() }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             )
         }
 
-        HorizontalPager(
-            state = pager,
+        // ── Isi halaman (tanpa pager) ──
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-        ) { page ->
+                .verticalScroll(rememberScrollState())
+        ) {
             when (page) {
                 0 -> OnboardPage(
                     kicker = "SELAMAT DATANG",
@@ -106,118 +116,103 @@ fun OnboardingScreen(
                         "Kalau sebuah tool tidak ada di HP-mu, kamu akan melihat \"not found\" — bukan output palsu.",
                     icon = Icons.Rounded.Security
                 )
+
                 1 -> OnboardPage(
                     kicker = "IZIN",
                     title = "Kasih akses seperlunya",
-                    body = "Storage dipakai untuk file terminal (ls, cat, nano). Kamera untuk preview & foto. " +
-                        "Notifikasi dipakai saat pairing ADB otomatis meminta kode 6 digit.",
-                    icon = Icons.Rounded.FolderOpen,
-                    content = {
-                        Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
-                            val storageGranted by viewModel.isStoragePermissionGranted.collectAsState()
-                            val ctx = androidx.compose.ui.platform.LocalContext.current
-                            val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                                androidx.core.content.ContextCompat.checkSelfPermission(
-                                    ctx,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                            OnboardAction(
-                                title = if (storageGranted && notifGranted) "Izin sudah lengkap" else "Izinkan file & notifikasi",
-                                done = storageGranted && notifGranted,
-                                onClick = { requestEssentialPermissions() },
-                                note = "Dialog izin muncul langsung di aplikasi. Kalau dialog ditolak " +
-                                    "permanen, buka Setelan → Izin."
-                            )
-                            if (!storageGranted) {
-                                Spacer(Modifier.height(10.dp))
-                                OnboardAction(
-                                    title = "Akses penuh semua folder",
-                                    done = false,
-                                    onClick = { runCatching { viewModel.requestStoragePermission() } },
-                                    note = "Untuk baca/tulis di luar folder aplikasi (mis. /sdcard/Download)."
-                                )
-                            }
-                        }
-                    }
-                )
+                    body = "Storage dipakai untuk file terminal. Notifikasi dipakai saat pairing ADB " +
+                        "meminta kode 6 digit — tanpa izin ini kotak kodenya tidak akan muncul.",
+                    icon = Icons.Rounded.FolderOpen
+                ) {
+                    OnboardAction(
+                        title = if (storageGranted && notifGranted) "Izin sudah lengkap" else "Izinkan file & notifikasi",
+                        done = storageGranted && notifGranted,
+                        onClick = {
+                            runCatching { viewModel.requestEssentialRuntimePermissions() }
+                            runCatching { viewModel.checkStoragePermission() }
+                        },
+                        note = "Dialog izin muncul langsung di aplikasi."
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OnboardAction(
+                        title = "Akses penuh semua folder",
+                        done = storageGranted,
+                        onClick = { runCatching { viewModel.requestStoragePermission() } },
+                        note = "Untuk baca/tulis di luar folder aplikasi (mis. /sdcard/Download)."
+                    )
+                }
+
                 else -> OnboardPage(
                     kicker = "AKSES SISTEM",
                     title = "Aktifkan Wireless Debugging",
                     body = "Tweak sistem (FPS, ping, Game Mode) butuh izin shell UID 2000. " +
                         "Cara paling aman tanpa root: Wireless Debugging milik Android sendiri.",
-                    icon = Icons.Rounded.NotificationsActive,
-                    content = {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            GuideLine("1", "Buka Pengaturan → Tentang ponsel → ketuk \"Nomor bentukan\" 7× untuk membuka Opsi Pengembang.")
-                            GuideLine("2", "Opsi Pengembang → aktifkan \"Wireless debugging\" (HP harus tersambung Wi-Fi).")
-                            GuideLine("3", "Masuk Wireless debugging → \"Pair device with pairing code\". Muncul port & kode 6 digit.")
-                            GuideLine("4", "Kembali ke INS Terminal → tab Tweaks → ADB → isi port + kode → Pair.")
-                            Spacer(Modifier.height(14.dp))
-                            ActionPill(
-                                text = "Buka Opsi Pengembang",
-                                onClick = { viewModel.launchDeveloperSettingsFromOnboarding() }
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            ActionPill(
-                                text = "Buka Wireless Debugging",
-                                onClick = { viewModel.openWirelessDebuggingSettings() }
-                            )
-                        }
-                    }
-                )
+                    icon = Icons.Rounded.NotificationsActive
+                ) {
+                    GuideLine("1", "Pengaturan → Tentang ponsel → ketuk \"Nomor bentukan\" 7× untuk membuka Opsi Pengembang.")
+                    GuideLine("2", "Opsi Pengembang → aktifkan \"Wireless debugging\" (HP harus tersambung Wi-Fi).")
+                    GuideLine("3", "Masuk Wireless debugging → \"Pair device with pairing code\". Muncul port & kode 6 digit.")
+                    GuideLine("4", "Balik ke app ini → tab Tweaks → kode akan diminta lewat notifikasi, atau isi port + kode di kartu ADB.")
+                    Spacer(Modifier.height(14.dp))
+                    ActionPill(
+                        text = "Buka Opsi Pengembang",
+                        onClick = { runCatching { viewModel.launchDeveloperSettingsFromOnboarding() } }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ActionPill(
+                        text = "Buka Wireless Debugging",
+                        onClick = { runCatching { viewModel.openWirelessDebuggingSettings() } }
+                    )
+                }
             }
+            Spacer(Modifier.height(24.dp))
         }
 
+        // ── Footer: indikator + tombol ──
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row {
-                repeat(3) { i ->
+                repeat(totalPages) { i ->
                     Box(
                         Modifier
                             .padding(end = 6.dp)
-                            .size(width = if (i == pager.currentPage) 18.dp else 6.dp, height = 6.dp)
+                            .size(width = if (i == page) 18.dp else 6.dp, height = 6.dp)
                             .clip(CircleShape)
-                            .background(if (i == pager.currentPage) Accent else SleekBorder)
+                            .background(if (i == page) Accent else SleekBorder)
                     )
                 }
             }
+
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(Accent)
                     .clickable {
-                        if (pager.currentPage < 2) {
-                            scope.launch {
-                                runCatching {
-                                    pager.animateScrollToPage(pager.currentPage + 1)
-                                }.onFailure {
-                                    runCatching { pager.scrollToPage(pager.currentPage + 1) }
-                                }
-                            }
-                        } else {
-                            runCatching { onDone() }
-                        }
+                        // Satu-satunya efek: ubah angka halaman / selesaikan.
+                        if (page < totalPages - 1) page += 1 else finish()
                     }
                     .padding(horizontal = 18.dp, vertical = 11.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (pager.currentPage < 2) "Lanjut" else "Mulai",
+                        if (page < totalPages - 1) "Lanjut" else "Mulai",
                         color = OnAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = Lexend
                     )
                     Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = OnAccent, modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Rounded.ArrowForward,
+                        contentDescription = null,
+                        tint = OnAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
@@ -234,8 +229,7 @@ private fun OnboardPage(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .fillMaxWidth()
             .padding(top = 18.dp)
     ) {
         Box(
@@ -249,26 +243,33 @@ private fun OnboardPage(
             Icon(icon, contentDescription = null, tint = Accent, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.height(22.dp))
-        Text(kicker, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, fontFamily = Mono)
-        Spacer(Modifier.height(8.dp))
+        Text(
+            kicker,
+            color = Accent,
+            fontSize = 10.sp,
+            letterSpacing = 1.6.sp,
+            fontFamily = Mono
+        )
+        Spacer(Modifier.height(10.dp))
         Text(
             title,
             color = SleekTextPrimary,
-            fontSize = 26.sp,
-            lineHeight = 32.sp,
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
             fontWeight = FontWeight.SemiBold,
-            fontFamily = Lexend,
-            letterSpacing = (-0.4).sp
+            fontFamily = Lexend
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         Text(
             body,
             color = SleekTextSecondary,
-            fontSize = 13.5.sp,
-            lineHeight = 21.sp,
+            fontSize = 14.sp,
+            lineHeight = 22.sp,
             fontFamily = Lexend
         )
-        content?.invoke(this)
+        if (content != null) {
+            Column(Modifier.fillMaxWidth().padding(top = 18.dp)) { content() }
+        }
     }
 }
 
@@ -291,14 +292,16 @@ private fun OnboardAction(
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = SleekTextPrimary, fontSize = 13.sp, fontFamily = Lexend, fontWeight = FontWeight.Medium)
-            if (note != null) {
-                Text(note, color = SleekTextSubtle, fontSize = 11.sp, fontFamily = Lexend)
+            note?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = SleekTextSubtle, fontSize = 11.sp, lineHeight = 16.sp, fontFamily = Lexend)
             }
         }
+        Spacer(Modifier.width(12.dp))
         if (done) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = SleekMint, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = Accent, modifier = Modifier.size(18.dp))
         } else {
-            Text("Buka", color = Accent, fontSize = 12.sp, fontFamily = Lexend)
+            Text("Izinkan", color = Accent, fontSize = 12.sp, fontFamily = Lexend)
         }
     }
 }
@@ -343,4 +346,3 @@ private fun ActionPill(text: String, onClick: () -> Unit) {
         Text(text, color = SleekTextPrimary, fontSize = 12.5.sp, fontFamily = Lexend, fontWeight = FontWeight.Medium)
     }
 }
-

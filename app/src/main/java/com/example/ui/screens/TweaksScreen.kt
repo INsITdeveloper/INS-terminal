@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +50,14 @@ fun TweaksScreen(
     var pairPort by remember { mutableStateOf("") }
     var pairCode by remember { mutableStateOf("") }
     var showManual by remember { mutableStateOf(false) }
+
+    // Log crash terakhir (kalau ada) — bisa dibaca & disalin tanpa PC.
+    val ctxCrash = androidx.compose.ui.platform.LocalContext.current
+    var crashLog by remember { mutableStateOf<String?>(null) }
+    var showCrash by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        crashLog = runCatching { com.example.InsApplication.readLastCrash(ctxCrash) }.getOrNull()
+    }
 
     // Kalau notifikasi diblokir, kotak kode di notifikasi tidak akan pernah muncul ->
     // form manual harus langsung terlihat, bukan disembunyikan di balik tombol.
@@ -405,6 +415,61 @@ fun TweaksScreen(
                     onClick = { viewModel.refreshPrivilegeStatus() },
                     trailing = { Icon(Icons.Rounded.Refresh, null, tint = SleekTextSubtle, modifier = Modifier.size(18.dp)) }
                 )
+                DividerLine()
+                SettingRow(
+                    title = if (crashLog != null) "Log crash terakhir ada" else "Log crash",
+                    subtitle = if (crashLog != null) "Ketuk untuk lihat & salin" else "Tidak ada crash tercatat",
+                    onClick = { if (crashLog != null) showCrash = !showCrash },
+                    trailing = {
+                        Text(
+                            if (crashLog != null) (if (showCrash) "TUTUP" else "LIHAT") else "—",
+                            color = if (crashLog != null) Accent else SleekTextSubtle,
+                            fontSize = 11.sp,
+                            fontFamily = Mono
+                        )
+                    }
+                )
+                if (showCrash && crashLog != null) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SleekSurface)
+                                .border(1.dp, SleekBorder, RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                        ) {
+                            Text(
+                                crashLog.orEmpty(),
+                                color = SleekTextSecondary,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                fontFamily = Mono
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "SALIN LOG",
+                            color = Accent,
+                            fontSize = 11.sp,
+                            fontFamily = Mono,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    runCatching {
+                                        val cm = ctxCrash.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                            as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(
+                                            android.content.ClipData.newPlainText("INS crash", crashLog.orEmpty())
+                                        )
+                                    }
+                                }
+                                .padding(vertical = 6.dp, horizontal = 2.dp)
+                        )
+                    }
+                }
                 DividerLine()
                 SettingRow(
                     title = "Ulangi panduan & izin",

@@ -13,6 +13,36 @@ class InsApplication : Application() {
         setupCrashHandler()
     }
 
+    /**
+     * Tulis crash terakhir ke file supaya bisa dibaca dari dalam app
+     * (dan dikirim ke developer) tanpa perlu PC/adb logcat.
+     */
+    private fun writeCrashLog(t: Throwable) {
+        runCatching {
+            val f = java.io.File(filesDir, "last_crash.txt")
+            val sw = java.io.StringWriter()
+            t.printStackTrace(java.io.PrintWriter(sw))
+            val text = "Waktu: " + java.util.Date() + "\n" +
+                "Perangkat: " + Build.MANUFACTURER + " " + Build.MODEL + " (API " + Build.VERSION.SDK_INT + ")\n\n" +
+                sw.toString()
+            f.writeText(text.takeLast(8000))
+        }
+    }
+
+    companion object {
+        /** Dibaca dari layar System / Tweaks. Null kalau tidak ada crash. */
+        fun readLastCrash(context: android.content.Context): String? {
+            return runCatching {
+                val f = java.io.File(context.filesDir, "last_crash.txt")
+                if (f.exists()) f.readText() else null
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+
+        fun clearLastCrash(context: android.content.Context) {
+            runCatching { java.io.File(context.filesDir, "last_crash.txt").delete() }
+        }
+    }
+
     private fun setupCrashHandler() {
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -24,6 +54,7 @@ class InsApplication : Application() {
                     return@setDefaultUncaughtExceptionHandler
                 }
             } catch (_: Exception) {}
+            writeCrashLog(throwable)
             defaultHandler?.uncaughtException(thread, throwable)
         }
     }
