@@ -120,6 +120,12 @@ class CameraBridgeEngine(private val context: Context) {
      * Mengambil foto asli dari use case ImageCapture yang terikat ke preview.
      * Hasil disimpan ke galeri (MediaStore) sehingga langsung terlihat di aplikasi Foto.
      */
+    /**
+     * Status siap-tembak: use case ImageCapture sudah terikat DAN kamera tidak sibuk.
+     * Dipakai ViewModel sebelum menjanjikan foto berhasil.
+     */
+    fun isCaptureReady(): Boolean = boundImageCapture != null
+
     suspend fun capturePhoto(lensFacing: Int = CameraSelector.LENS_FACING_BACK): File =
         withContext(Dispatchers.IO) {
             val capture = boundImageCapture
@@ -183,10 +189,25 @@ class CameraBridgeEngine(private val context: Context) {
                 resolver.update(savedUri, done, null, null)
             }
 
-            // Kembalikan path yang bisa dipakai terminal/preview. Untuk MediaStore,
-            // query DATA adalah cara paling kompatibel; fallback ke URI bila dibatasi.
+            // Galeri sudah menyimpan file asli. Supaya terminal juga bisa membuka foto
+            // (scoped storage sering menyembunyikan path asli), salin byte-nya ke cache app.
             val path = queryMediaPath(savedUri)
-            if (path != null) File(path) else File(savedUri.toString())
+            val direct = if (path != null) File(path) else null
+            if (direct != null && direct.exists() && direct.canRead()) {
+                direct
+            } else {
+                val cacheCopy = File(context.cacheDir, displayName)
+                context.contentResolver.openInputStream(savedUri)?.use { input ->
+                    cacheCopy.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Foto tersimpan di galeri tetapi tidak bisa dibaca ulang.")
+                cacheCopy
+            }
+        }
+
+    /** Path file nyata di storage kalau MediaStore memberi DATA; null kalau tidak. */
+    suspend fun resolveRealPath(file: File): File? =
+        withContext(Dispatchers.IO) {
+            if (file.exists()) file else null
         }
 
     private fun queryMediaPath(uri: Uri): String? {

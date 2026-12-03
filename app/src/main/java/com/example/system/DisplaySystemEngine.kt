@@ -246,6 +246,18 @@ class DisplaySystemEngine {
         """.trimIndent()
     }
 
+    /**
+     * Kunci target FPS ke mode yang benar-benar didukung panel (batas hardware).
+     * Tidak ada angka "ajaib": kalau 144Hz tidak ada di mode layar, jangan janjikan 144Hz.
+     */
+    fun clampToSupported(context: Context, targetHz: Int): Int {
+        val caps = checkDisplayCapabilities(context)
+        val modes = caps.supportedRefreshRates.filter { it > 0 }.sorted()
+        if (modes.isEmpty()) return 60
+        if (targetHz >= modes.last()) return modes.last()
+        return modes.filter { it <= targetHz }.maxOrNull() ?: modes.first()
+    }
+
     fun unlockFps(context: Context, targetHz: Int? = null): FpsUnlockResult {
         val caps = checkDisplayCapabilities(context)
         val desiredHz = targetHz ?: if (caps.maxHardwareRefreshRate > 60) caps.maxHardwareRefreshRate else 120

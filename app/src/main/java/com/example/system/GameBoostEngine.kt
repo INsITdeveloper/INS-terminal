@@ -59,6 +59,31 @@ class GameBoostEngine(private val context: Context) {
         return null
     }
 
+    /**
+     * Script game boost murni (tanpa eksekusi) supaya bisa dijalankan lewat
+     * jalur privilege apa pun: root, Shizuku, atau ADB nirkabel.
+     * Semua baris memverifikasi hasilnya sendiri dan mencetak status nyata.
+     */
+    fun buildGameBoostScript(targetPackage: String? = null): String {
+        val pkg = targetPackage?.trim()?.takeIf { it.isNotEmpty() }
+        return buildString {
+            appendLine("echo INS_GAME_BOOST_START")
+            if (!pkg.isNullOrBlank()) {
+                appendLine("(cmd game set --mode performance \"$pkg\" >/dev/null 2>&1 || cmd game set --mode 2 \"$pkg\" >/dev/null 2>&1) && echo 'GAME_MODE=performance' || echo 'GAME_MODE=unsupported'")
+                appendLine("(cmd deviceidle whitelist +\"$pkg\" >/dev/null 2>&1) && echo 'BATTERY_WHITELIST=ok' || echo 'BATTERY_WHITELIST=fail'")
+                appendLine("(am set-inactive \"$pkg\" false >/dev/null 2>&1) && echo 'SET_INACTIVE=ok' || echo 'SET_INACTIVE=fail'")
+            } else {
+                appendLine("echo 'TARGET=none'")
+            }
+            appendLine("(settings put global window_animation_scale 0.5 >/dev/null 2>&1) && echo 'ANIM_WINDOW=0.5' || echo 'ANIM_WINDOW=fail'")
+            appendLine("(settings put global transition_animation_scale 0.5 >/dev/null 2>&1) && echo 'ANIM_TRANSITION=0.5' || echo 'ANIM_TRANSITION=fail'")
+            appendLine("(settings put global animator_duration_scale 0.5 >/dev/null 2>&1) && echo 'ANIM_DURATION=0.5' || echo 'ANIM_DURATION=fail'")
+            appendLine("for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [ -e \"\$g\" ] && echo performance > \"\$g\" 2>/dev/null && echo \"GOV=\$g:performance\"; done")
+            appendLine("for t in /sys/class/thermal/thermal_zone*/mode; do [ -e \"\$t\" ] && echo disabled > \"\$t\" 2>/dev/null && echo \"THERMAL=\$t:disabled\"; done")
+            appendLine("echo INS_GAME_BOOST_END")
+        }
+    }
+
     suspend fun applyGameBoost(targetPackage: String? = null): GameBoostResult = withContext(Dispatchers.IO) {
         val pkg = targetPackage?.trim()?.takeIf { it.isNotEmpty() } ?: currentForegroundPackage()
 
