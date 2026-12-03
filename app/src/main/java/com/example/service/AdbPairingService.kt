@@ -51,6 +51,20 @@ class AdbPairingService : Service() {
         var pairingPort: Int = -1
             private set
 
+        /** Status terakhir untuk ditampilkan di UI (bukan cuma di notifikasi). */
+        @Volatile
+        var lastStatusTitle: String = ""
+            private set
+        @Volatile
+        var lastStatusText: String = ""
+            private set
+        @Volatile
+        var lastStatusHasInput: Boolean = false
+            private set
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         fun start(context: Context) {
             val intent = Intent(context, AdbPairingService::class.java)
             try {
@@ -87,6 +101,7 @@ class AdbPairingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         createChannel()
         startForegroundSafe(
             buildNotification(
@@ -116,36 +131,58 @@ class AdbPairingService : Service() {
         if (workJob?.isActive == true) return
         workJob = scope.launch {
             notifyStatus(
-                "Mencari pairing service...",
-                "Buka Setelan → Opsi pengembang → Penelusuran nirkabel → \"Pair device with pairing code\". " +
-                    "Biarkan dialog itu terbuka, port akan terdeteksi otomatis.",
+                "Siap pairing ADB",
+                "Buka Opsi pengembang → Penelusuran nirkabel → \"Pair device with pairing code\". " +
+                    "Dialog itu HARUS tetap terbuka; kodenya akan diminta lewat notifikasi ini.",
                 withInput = false
             )
 
-            var found: Int? = null
-            val deadline = System.currentTimeMillis() + 180_000L
+            // Jangan menyerah setelah satu putaran. Dialog pairing bisa dibuka kapan saja
+            // oleh user, jadi kita pantau terus (maks 10 menit) sampai port ketemu atau
+            // user mengirim kode / menghentikan service.
+            var lastHadPairing = false
+            val deadline = System.currentTimeMillis() + 600_000L
             while (isActive && System.currentTimeMillis() < deadline) {
-                val p = AdbMdnsDiscovery.discoverPairingPort(this@AdbPairingService, 5000L)
-                if (p != null && p > 0) {
-                    found = p
-                    break
+                val snap = runCatching { AdbMdnsDiscovery.discoverBoth(this@AdbPairingService, 4000L) }
+                    .getOrNull()
+                val pairing = snap?.pairing
+                if (pairing != null && pairing.port > 0) {
+                    pairingPort = pairing.port
+                    lastHadPairing = true
+                    notifyStatus(
+                        "Masukkan kode pairing",
+                        "Port ${pairing.port} terdeteksi. Tarik notifikasi ini, ketik 6 digit kode, lalu tekan KIRIM KODE.",
+                        withInput = true
+                    )
+                } else if (lastHadPairing) {
+                    lastHadPairing = false
+                    notifyStatus(
+                        "Dialog pairing tertutup?",
+                        "Server pairing hilang (dialog ditutup = server mati). Buka lagi \"Pair device with pairing code\".",
+                        withInput = false
+                    )
                 }
-                delay(800)
-            }
-
-            if (found != null) {
-                pairingPort = found
-                notifyStatus(
-                    "Masukkan kode pairing",
-                    "Port $found ditemukan. Tarik notifikasi ini, ketik 6 digit kode pairing, lalu tekan KIRIM KODE.",
-                    withInput = true
-                )
-            } else {
-                notifyStatus(
-                    "Port pairing tidak ditemukan",
-                    "Cara manual: buka INS Terminal → Tweaks → ADB Nirkabel, lalu masukkan Port + Kode dari dialog pairing.",
-                    withInput = false
-                )
+                // Kalau port koneksi sudah terlihat padahal belum pairing, kemungkinan
+                // pernah dipasangkan: coba sambung langsung tanpa kode.
+                val connectEp = snap?.connect
+                if (connectEp != null && connectEp.port > 0 && !lastHadPairing) {
+                    val engine = AdbShellEngine.getInstance(applicationContext)
+                    if (!engine.isConnected()) {
+                        val (ok, _) = runCatching { engine.connect(connectEp.port, connectEp.host) }
+                            .getOrElse { false to "" }
+                        if (ok) {
+                            notifyStatus(
+                                "ADB sudah tersambung",
+                                "Perangkat ini sudah dipasangkan sebelumnya. Buka INS Terminal untuk memakai tweak.",
+                                withInput = false
+                            )
+                            delay(3000)
+                            stopSelf()
+                            return@launch
+                        }
+                    }
+                }
+                delay(900)
             }
         }
     }
@@ -215,6 +252,9 @@ class AdbPairingService : Service() {
     }
 
     private fun notifyStatus(title: String, text: String, withInput: Boolean) {
+        lastStatusTitle = title
+        lastStatusText = text
+        lastStatusHasInput = withInput
         try {
             getSystemService(NotificationManager::class.java)
                 ?.notify(NOTIFICATION_ID, buildNotification(title, text, withInput))
@@ -294,6 +334,7 @@ class AdbPairingService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         workJob?.cancel()
         scope.cancel()
         super.onDestroy()

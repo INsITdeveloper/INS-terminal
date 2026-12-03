@@ -1941,15 +1941,47 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
         maybeAutoStartAdbPairing(reason = "tombol Pair otomatis")
     }
 
-    /**
-     * Munculkan alur pairing tanpa harus menekan tombol apa pun.
-     *
-     * Dulu user harus cari sendiri kartu ADB lalu menekan "Pair otomatis".
-     * Sekarang: begitu tab Tweaks dibuka (atau onboarding selesai) dan HP belum
-     * punya akses ADB/root, alur pairing langsung ditawarkan.
-     */
     private var adbAutoPrompted = false
 
+    // Cermin status service pairing: kalau notifikasi gagal/port tidak ketemu,
+    // user tetap melihat apa yang terjadi + diarahkan ke input manual.
+    private fun mirrorPairingServiceStatus() {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (i in 1..120) { // ~4 menit, tiap 2 detik
+                delay(2000)
+                val svc = com.example.service.AdbPairingService
+                if (!svc.isRunning) return@launch
+                val title = svc.lastStatusTitle
+                val text = svc.lastStatusText
+                if (title.isNotBlank()) {
+                    _adbStatusMessage.value = if (svc.lastStatusHasInput) {
+                        "$title — $text (kalau kotak kode tidak muncul di notifikasi, isi kode manual di bawah)"
+                    } else {
+                        "$title — $text"
+                    }
+                }
+                if (!hasNotificationPermission() && svc.pairingPort > 0) {
+                    _adbStatusMessage.value =
+                        "Port pairing ${svc.pairingPort} terdeteksi, tapi notifikasi diblokir. " +
+                            "Izinkan notifikasi, atau masukkan port ${svc.pairingPort} + kode pairing di kolom manual di bawah."
+                }
+            }
+        }
+    }
+
+    /** Notifikasi diblokir -> notifikasi permintaan kode pairing TIDAK akan muncul. */
+    fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getApplication<Application>().checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+
+    /**
+     * Munculkan alur pairing tanpa harus menekan tombol apa pun.
+     * Begitu tab Tweaks dibuka dan HP belum punya akses ADB/root, alur pairing
+     * langsung ditawarkan (sekali per sesi; tombol manual tetap bisa dipakai).
+     */
     fun maybeAutoStartAdbPairing(reason: String = "manual") {
         val st = privilegeStatus.value
         if (st.isRooted || st.isShizukuAvailable || st.isAdbConnected) return
@@ -1962,9 +1994,13 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             com.example.service.AdbPairingService.start(getApplication())
             _adbAutoPairingActive.value = true
-            _adbStatusMessage.value =
+            _adbStatusMessage.value = if (hasNotificationPermission()) {
                 "Mencari port pairing otomatis... Setelah muncul notifikasi, tarik ke bawah, ketik 6 digit kode, lalu KIRIM KODE."
+            } else {
+                "Notifikasi diblokir, jadi kotak kode tidak bisa muncul. Isi port + kode pairing di kolom manual di bawah (kode ada di dialog Wireless debugging)."
+            }
             logSystemAction("🪄 Alur pairing ADB dibuka otomatis ($reason).")
+            mirrorPairingServiceStatus()
         }
     }
 

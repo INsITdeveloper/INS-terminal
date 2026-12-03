@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,26 +51,13 @@ fun OnboardingScreen(
     val pager = rememberPagerState(pageCount = { 3 })
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    // Izin runtime (notifikasi + media) diminta lewat launcher Activity modern —
-    // sebelumnya memanggil requestStoragePermission() yang hanya membuka layar
-    // Settings "All files access", jadi tidak ada dialog izin sama sekali.
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ ->
-        viewModel.checkStoragePermission()
-    }
-
+    // Izin diminta lewat MainActivity (satu pemilik launcher saja).
+    // SEBELUMNYA: launcher dideklarasikan juga di sini + dipanggil saat dialog izin
+    // masih terbuka -> "LifecycleOwner is attempting to register while current state
+    // is RESUMED" -> FORCE CLOSE persis di tombol Lanjut.
     val requestEssentialPermissions: () -> Unit = {
-        val wanted = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            addAll(com.example.system.StorageAccessEngine.runtimeMediaPermissions())
-        }.distinct().toTypedArray()
-        runCatching { permissionLauncher.launch(wanted) }
-        // lanjut buka dialog "akses semua file" di aplikasi ini (1 alur, 2 dialog)
-        runCatching { viewModel.requestStoragePermission() }
-        viewModel.checkStoragePermission()
+        runCatching { viewModel.requestEssentialRuntimePermissions() }
+        runCatching { viewModel.checkStoragePermission() }
     }
 
     Column(
@@ -137,19 +122,19 @@ fun OnboardingScreen(
                                     Manifest.permission.POST_NOTIFICATIONS
                                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                             OnboardAction(
-                                title = "Izinkan file & notifikasi",
+                                title = if (storageGranted && notifGranted) "Izin sudah lengkap" else "Izinkan file & notifikasi",
                                 done = storageGranted && notifGranted,
                                 onClick = { requestEssentialPermissions() },
-                                note = "Muncul dialog izin Android. Untuk akses penuh semua folder, " +
-                                    "aktifkan \"All files access\" di langkah berikutnya."
+                                note = "Dialog izin muncul langsung di aplikasi. Kalau dialog ditolak " +
+                                    "permanen, buka Setelan → Izin."
                             )
                             if (!storageGranted) {
                                 Spacer(Modifier.height(10.dp))
                                 OnboardAction(
-                                    title = "Akses penuh semua folder (opsional)",
+                                    title = "Akses penuh semua folder",
                                     done = false,
-                                    onClick = { viewModel.requestStoragePermission() },
-                                    note = "Membuka Setelan Android → izinkan akses semua file."
+                                    onClick = { runCatching { viewModel.requestStoragePermission() } },
+                                    note = "Untuk baca/tulis di luar folder aplikasi (mis. /sdcard/Download)."
                                 )
                             }
                         }
@@ -210,9 +195,15 @@ fun OnboardingScreen(
                     .background(Accent)
                     .clickable {
                         if (pager.currentPage < 2) {
-                            scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                            scope.launch {
+                                runCatching {
+                                    pager.animateScrollToPage(pager.currentPage + 1)
+                                }.onFailure {
+                                    runCatching { pager.scrollToPage(pager.currentPage + 1) }
+                                }
+                            }
                         } else {
-                            onDone()
+                            runCatching { onDone() }
                         }
                     }
                     .padding(horizontal = 18.dp, vertical = 11.dp)

@@ -48,6 +48,14 @@ fun TweaksScreen(
     var pairPort by remember { mutableStateOf("") }
     var pairCode by remember { mutableStateOf("") }
     var showManual by remember { mutableStateOf(false) }
+
+    // Kalau notifikasi diblokir, kotak kode di notifikasi tidak akan pernah muncul ->
+    // form manual harus langsung terlihat, bukan disembunyikan di balik tombol.
+    LaunchedEffect(adbStatusMessage) {
+        val msg = adbStatusMessage.orEmpty()
+        if (msg.contains("manual", ignoreCase = true) && !showManual) showManual = true
+        if (msg.contains("diblokir", ignoreCase = true) && !showManual) showManual = true
+    }
     var showGuide by remember { mutableStateOf(false) }
 
     val accessOk = privilegeStatus.isRooted || privilegeStatus.isShizukuAvailable ||
@@ -162,7 +170,7 @@ fun TweaksScreen(
                         modifier = Modifier.weight(1f)
                     )
                     SecondaryButton(
-                        text = if (showManual) "Tutup manual" else "Input manual",
+                        text = if (showManual) "Sembunyikan" else "Input manual",
                         onClick = { showManual = !showManual },
                         modifier = Modifier.weight(1f)
                     )
