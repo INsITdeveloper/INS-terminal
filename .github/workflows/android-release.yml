@@ -55,25 +55,42 @@ jobs:
       - name: Prepare .env
         run: cp .env.example .env
 
-      - name: Generate signing keystore
+      # Keystore PERSISTEN: kalau secret KEYSTORE_BASE64 tersedia, pakai keystore itu
+      # supaya update APK tetap bisa ditimpa-install (signature sama). Tanpa secret,
+      # build tetap jalan tapi APK memakai keystore sekali-pakai dan TIDAK akan bisa
+      # update APK lama.
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          STORE_PASS="${{ secrets.KEYSTORE_PASSWORD }}"
-          if [ -z "$STORE_PASS" ]; then STORE_PASS="ins-release-pass"; fi
-          keytool -genkeypair -v -keystore my-upload-key.jks -storetype JKS \
-            -keyalg RSA -keysize 2048 -validity 10000 -alias upload \
-            -storepass "$STORE_PASS" -keypass "$STORE_PASS" \
-            -dname "CN=INS Terminal, OU=Release, O=INS, L=Jakarta, C=ID"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            echo "Memakai keystore persisten dari secret."
+          else
+            echo "::warning::KEYSTORE_BASE64 belum diisi — memakai keystore sekali-pakai."
+            keytool -genkeypair -v -keystore my-upload-key.jks -storetype PKCS12 \
+              -keyalg RSA -keysize 4096 -validity 10950 -alias upload \
+              -storepass "ins-release-pass" -keypass "ins-release-pass" \
+              -dname "CN=INS Terminal, OU=Release, O=INS, L=Jakarta, C=ID"
+          fi
 
       - name: Build release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: upload
-          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$STORE_PASSWORD" ]; then export STORE_PASSWORD="ins-release-pass"; fi
-          if [ -z "$KEY_PASSWORD" ]; then export KEY_PASSWORD="ins-release-pass"; fi
+          if [ -z "$KEY_ALIAS" ]; then export KEY_ALIAS="upload"; fi
+          if [ -z "$KEY_PASSWORD" ]; then export KEY_PASSWORD="$STORE_PASSWORD"; fi
           gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Verify v1 + v2 + v3 signatures
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --min-sdk-version 21 "$APK"
 
       - name: Locate APK
         id: apk

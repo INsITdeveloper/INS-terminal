@@ -97,9 +97,17 @@ class SystemShellEngine(
             "help", "?" -> {
                 val helpText = """
                     ┌──────────────────────────────────────────────────────────┐
-                    │          ⚡ DESKTOP LINUX/WINDOWS & INS TERMINAL ⚡       │
-                    │               Android 16 Full System Access Bridge       │
+                    │              ⚡ INS TERMINAL — PANDUAN CEPAT ⚡            │
+                    │     shell Android asli + kamera + tweak via root/Shizuku  │
                     └──────────────────────────────────────────────────────────┘
+                    ℹ️  PERINTAH POSIX ASLI (bukan tiruan):
+                      Semua perintah di bawah ini dijalankan oleh shell Linux Android
+                      sesungguhnya per tab — pipe, redirect, globbing, variabel,
+                      &&/||, loop, dan `cd` yang menetap antar perintah semuanya works:
+                        ls, cat, grep, ps, top, uname, id, whoami, df, free, uptime,
+                        ping, curl, wget, mkdir, rm, cp, mv, chmod, tar, base64, dll.
+                      Kalau tool tidak ada di HP, shell akan menjawab "not found" —
+                      itu jujur, bukan output palsu.
                     📁 REAL FILESYSTEM & DIRECTORY NAVIGATION:
                       cd <path>             - Change directory (e.g. cd /storage/emulated/0/AOPtimize, cd ~, cd ..)
                       pwd                   - Print full current working directory
@@ -130,10 +138,10 @@ class SystemShellEngine(
                     📷 CAMERA & HARDWARE ACCESS:
                       cam --preview         - Open live viewfinder in terminal
                       cam --close           - Close live camera stream
-                      cam --snap            - Capture high-res photo to /sdcard/DCIM/
+                      cam --snap            - Ambil foto asli (CameraX) ke Galeri DCIM/Camera
                       cam --switch          - Switch lens (Back / Front TrueDepth)
                       cam --info            - Probe v4l2 sensor bus & optics
-                      torch <on|off|1|0>    - Control hardware LED flashlight
+                      torch <on|off|1|0>    - Nyalakan/matikan flash LED (Camera2)
                       vibrate <ms>          - Trigger haptic vibration pulse
                       battery               - Query hardware battery IC & temperature
                       sensors               - Probe real-time accelerometer/gyro bus
@@ -144,15 +152,17 @@ class SystemShellEngine(
                       puppeteer --template       - Generate ready-to-run Windows 11 script
 
                     ⚡ NON-ROOT & PRIVILEGE BRIDGE:
-                      shizuku, nonroot, adb-grant - Check non-root Shizuku & ADB Secure Settings status
-                      signal-low, super-signal   - Super low-latency signal boost (1.32 Mbps stabilizer)
+                      shizuku, nonroot, adb-grant - Cek & minta akses Shizuku / ADB WRITE_SECURE_SETTINGS
+                      ins storage grant          - Buka dialog izin storage (SF/SAF)
+                      gameboost [pkg]            - Game Mode + battery whitelist + animasi 0.5x
+                      signal-low, super-signal   - Wi-Fi low-latency lock + DNS + TCP (butuh root utk kernel)
                       touch-boost [120..600]     - Hardware touch sampling ratio & pointer speed (+7)
-                      buffer-boost, halo-smooth  - Triple buffer (3 buffers) & frame pacing lock
+                      buffer-boost, halo-smooth  - Animasi 0.5x + pointer speed (aman, tanpa composer rusak)
 
                     🖥️ SYSTEM DIAGNOSTICS & HARDWARE TWEAKS:
-                      fps-unlock [60|90|120|144] - Override display properties to unlock high-refresh FPS
+                      fps-unlock [60|90|120|144] - Set refresh rate, DIKUNCI ke mode panel yang ada
                       fps-reset                  - Fallback & revert to default 60Hz OEM baseline
-                      signalboost, sinyal        - Trigger 5G/4G radio booster & anti-jitter
+                      pingfix, netboost, sinyal   - Uji ping nyata + TCP tuning via jalur privilege
                       neofetch, fastfetch        - Display system hardware & OS telemetry
                       ifconfig, ip a        - Query network interfaces & MTU
                       ping <host>, curl -I  - Network latency & HTTP probe
@@ -224,7 +234,7 @@ class SystemShellEngine(
                             • Root Execution Access : ${if (isRoot) "AVAILABLE (su active)" else "EMULATED / SHIZUKU BRIDGE"}
                             • Toybox / Bionic Shell : /system/bin/sh (Ready)
                             • Foreground Daemon     : Active (Background Execution)
-                            • Storage Permissions   : MANAGE_EXTERNAL_STORAGE (Granted)
+                            • Storage Access        : ${if (StorageAccessEngine.hasStorageAccess(context)) "OK" else "BELUM — jalankan: ins storage grant"}
                         """.trimIndent()
                         return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
                     }
@@ -254,31 +264,50 @@ class SystemShellEngine(
             }
 
             "gameboost", "unlock-graphic", "game-tweak" -> {
-                val script = """
-                    # 🎮 GAME REFRESH RATE — AMAN (setprop debug.* DIHAPUS)
-                    settings put system peak_refresh_rate 120.0
-                    settings put system min_refresh_rate 120.0
-                    settings put global peak_refresh_rate 120.0
-                    settings put global min_refresh_rate 120.0
-                    settings put system user_refresh_rate 120 2>/dev/null || true
-                    settings put global window_animation_scale 0.5
-                    settings put global transition_animation_scale 0.5
-                    settings put global animator_duration_scale 0.5
-                """.trimIndent()
-                val res = runRootProcess(script, currentDir, startTime)
-                val out = """
-                    ┌──────────────────────────────────────────────────────────┐
-                    │      🚀 ULTRA HD GAME GRAPHICS & ZERO LAG APPLIED!       │
-                    └──────────────────────────────────────────────────────────┘
-                    [✓] Refresh rate 120Hz diterapkan (aman, tanpa tweak compositor)
-                    [✓] Animasi dipercepat 0.5x
-                    [✓] 120 FPS Refresh Rate Unlocked
-                    [✓] Thermal Throttle Override (No FPS Drop / Stutter)
-                    [✓] Background Execution Daemon Active
-
-                    ${res.output}
-                """.trimIndent()
-                return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
+                val privEngine = PrivilegeExecutionEngine.getInstance(context)
+                val pkgArg = tokens.getOrNull(1)?.takeIf { !it.startsWith("-") }
+                val script = GameBoostEngine(context).buildGameBoostScript(pkgArg)
+                val res = privEngine.runBest(script, timeoutMs = 45_000L)
+                val applied = res.output.lines().filter {
+                    it.contains("=performance") || it.contains("=ok") || it.contains("=0.5") ||
+                        it.contains(":performance") || it.contains(":disabled")
+                }
+                val missing = res.output.lines().filter {
+                    it.contains("=unsupported") || it.contains("=fail") || it.contains("=error")
+                }
+                val out = buildString {
+                    appendLine("┌──────────────────────────────────────────────────────────┐")
+                    appendLine("│   🎮 GAME BOOST — HASIL NYATA (tanpa klaim palsu)        │")
+                    appendLine("└──────────────────────────────────────────────────────────┘")
+                    appendLine(" • Target game      : ${pkgArg ?: "auto-deteksi dari foreground"}")
+                    appendLine(" • Jalur eksekusi   : ${if (res.viaRoot) "ROOT" else "Shizuku / ADB / shell"}")
+                    appendLine(" • Exit code        : ${res.exitCode}")
+                    if (applied.isNotEmpty()) {
+                        appendLine()
+                        appendLine("✓ Berhasil (${applied.size}):")
+                        applied.forEach { appendLine("   • ${it.trim()}") }
+                    }
+                    if (missing.isNotEmpty()) {
+                        appendLine()
+                        appendLine("✗ Tidak didukung / gagal (${missing.size}):")
+                        missing.forEach { appendLine("   • ${it.trim()}") }
+                    }
+                    if (applied.isEmpty()) {
+                        appendLine()
+                        appendLine("⚠️  Tidak ada yang berubah. Aktifkan root, Shizuku, atau ADB nirkabel,")
+                        appendLine("   lalu jalankan lagi. Tanpa itu aplikasi biasa tidak boleh menulis settings sistem.")
+                    }
+                    if (res.output.isNotBlank()) {
+                        appendLine()
+                        appendLine("Output mentah:")
+                        appendLine(res.output.take(1200))
+                    }
+                }
+                return@withContext CommandResult(
+                    output = out.trimEnd(),
+                    exitCode = if (applied.isNotEmpty()) 0 else 1,
+                    executionTimeMs = System.currentTimeMillis() - startTime
+                )
             }
 
             "signal-low", "super-signal", "ins-signal", "low-signal", "signalboost", "sinyal" -> {
@@ -398,105 +427,99 @@ class SystemShellEngine(
             "fps-unlock", "unlockfps", "fps", "fps-status", "fps-reset" -> {
                 val displayEngine = DisplaySystemEngine()
                 val caps = displayEngine.checkDisplayCapabilities(context)
+                val privEngine = PrivilegeExecutionEngine.getInstance(context)
 
                 if (primary == "fps-reset" || (tokens.size > 1 && tokens[1] == "reset")) {
-                    val fallbackRes = displayEngine.fallbackToDefault(context)
-                    val out = """
-                        ┌──────────────────────────────────────────────────────────┐
-                        │            🛡️ FPS UNLOCKER FALLBACK RESTORED             │
-                        └──────────────────────────────────────────────────────────┘
-                        [✓] ${fallbackRes.message}
-                        • Target Baseline: 60Hz Default
-                        • SwapInterval: 1 (Standard VSync)
-                        • Backpressure: Default
-                    """.trimIndent()
-                    return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
+                    val res = privEngine.runBest(displayEngine.generateDefaultFallbackScript(), timeoutMs = 15_000L)
+                    val readBack = privEngine.readSettingValue("system", "peak_refresh_rate")
+                    val out = buildString {
+                        appendLine("┌──────────────────────────────────────────────────────────┐")
+                        appendLine("│            🛡️ FPS UNLOCKER — RESET KE DEFAULT            │")
+                        appendLine("└──────────────────────────────────────────────────────────┘")
+                        appendLine(" • Exit code            : ${res.exitCode}")
+                        appendLine(" • peak_refresh_rate    : ${readBack ?: "tidak terbaca"}")
+                        appendLine(" • Panel maksimum       : ${caps.maxHardwareRefreshRate} Hz")
+                        appendLine(if (res.success) "[✓] Setting refresh rate dikembalikan ke baseline panel."
+                                   else "[!] Reset gagal: ${res.error ?: res.output.take(300)}")
+                    }
+                    return@withContext CommandResult(output = out, exitCode = if (res.success) 0 else 1, executionTimeMs = System.currentTimeMillis() - startTime)
                 }
 
-                val requestedHz = tokens.getOrNull(1)?.toIntOrNull() ?: if (caps.maxHardwareRefreshRate > 60) caps.maxHardwareRefreshRate else 120
-                val result = displayEngine.unlockFps(context, requestedHz)
-
-                val out = """
-                    ┌──────────────────────────────────────────────────────────┐
-                    │            ⚡ HARDWARE DISPLAY & FPS UNLOCKER            │
-                    └──────────────────────────────────────────────────────────┘
-                    • Panel Detection      : ${caps.panelType}
-                    • Hardware Modes       : ${caps.supportedRefreshRates.joinToString(", ") { "${it}Hz" }}
-                    • Max Hardware Refresh : ${caps.maxHardwareRefreshRate}Hz
-                    • High-Refresh Capable : ${if (caps.isHighRefreshRateSupported) "YES (Full Hardware Accelerated)" else "Standard 60Hz (Software Uncapped)"}
-                    • Target Frequency     : ${requestedHz}Hz
-
-                    [+] Overriding System Properties:
-                    ${result.appliedProperties.joinToString("\n") { "  ├─ $it" }}
-
-                    ${if (result.isSuccess) "[✓] ${result.message}" else "[!] ${result.message}"}
-                """.trimIndent()
-                return@withContext CommandResult(output = out, exitCode = if (result.isSuccess) 0 else 1, executionTimeMs = System.currentTimeMillis() - startTime)
+                val requestedRaw = tokens.getOrNull(1)?.toIntOrNull() ?: caps.maxHardwareRefreshRate
+                val targetHz = displayEngine.clampToSupported(context, requestedRaw)
+                val result = privEngine.applyRealFpsUnlockBlocking(targetHz)
+                val out = buildString {
+                    appendLine("┌──────────────────────────────────────────────────────────┐")
+                    appendLine("│            ⚡ HARDWARE DISPLAY & FPS UNLOCKER            │")
+                    appendLine("└──────────────────────────────────────────────────────────┘")
+                    appendLine(" • Panel terdeteksi     : ${caps.panelType}")
+                    appendLine(" • Mode didukung panel  : ${caps.supportedRefreshRates.joinToString(", ") { "${it}Hz" }}")
+                    appendLine(" • Batas hardware       : ${caps.maxHardwareRefreshRate} Hz")
+                    appendLine(" • Diminta → target     : ${requestedRaw}Hz → ${targetHz}Hz")
+                    appendLine()
+                    appendLine(result.second)
+                    if (requestedRaw > caps.maxHardwareRefreshRate) {
+                        appendLine()
+                        appendLine("⚠️  ${requestedRaw}Hz di atas kemampuan panel (${caps.maxHardwareRefreshRate}Hz).")
+                        appendLine("   Target dikunci ke ${targetHz}Hz — batas fisik layar tidak bisa dilewati software.")
+                    }
+                }
+                return@withContext CommandResult(output = out.trimEnd(), exitCode = if (result.first) 0 else 1, executionTimeMs = System.currentTimeMillis() - startTime)
             }
 
             "sinyal", "sinyal-max", "signal-boost", "radio-boost" -> {
-                val netEngine = NetworkOptimizerEngine()
-                val script = netEngine.generateUltraSignalAndStreamingScript()
-                val res = runRootProcess(script, currentDir, startTime)
-                val out = """
-                    ┌──────────────────────────────────────────────────────────┐
-                    │      📶 ULTRA CELLULAR & 5G/4G SIGNAL BOOSTER APPLIED    │
-                    └──────────────────────────────────────────────────────────┘
-                    [✓] LTE / 5G Carrier Aggregation Priority: ACTIVATED
-                    [✓] Radio Power-Save Sleep Mode: DISABLED (Full Bar Priority)
-                    [✓] Fast Dormancy & AMR Wideband Audio: ACTIVE
-                    [✓] TCP Congestion Control (BBR Ultra Low Latency): TUNED
-                    [✓] Wi-Fi Scan Throttling Jitter Killer: ZERO PACKET DROP
-                    [✓] Cloudflare 1.1.1.1 Anycast DNS & MTU 1500: APPLIED
-
-                    ${res.output}
-                """.trimIndent()
-                return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
+                val privEngine = PrivilegeExecutionEngine.getInstance(context)
+                val res = privEngine.applySuperLowSignalOptimizer()
+                return@withContext CommandResult(output = res.second, exitCode = if (res.first) 0 else 1, executionTimeMs = System.currentTimeMillis() - startTime)
             }
 
             "nonton", "cinema", "stream-boost", "videoboost", "movie-mode" -> {
+                val privEngine = PrivilegeExecutionEngine.getInstance(context)
                 val netEngine = NetworkOptimizerEngine()
-                val script = netEngine.generateUltraSignalAndStreamingScript()
-                val res = runRootProcess(script, currentDir, startTime)
-                val out = """
-                    ┌──────────────────────────────────────────────────────────┐
-                    │      🎬 ULTRA CINEMA & VIDEO STREAMING MODE ACTIVE       │
-                    └──────────────────────────────────────────────────────────┘
-                    [✓] Zero-Buffering 16MB Socket Stream Cache: ENGAGED
-                    [✓] Hardware Video Decoder (AV1/HEVC/VP9/H.264 OMX 120fps): ACCELERATED
-                    [✓] HDR10+ & DCI-P3 Cinematic Color Gamut: ENHANCED
-                    [✓] Vocal & Dialogue Speech Clarity Booster: LOUD & CRISP
-                    [✓] Anti-Backlight Flickering (CABL Bypass): ACTIVE
-                    [✓] Sinyal 4G/5G High-Throughput Bandwidth: MAXIMUM
-
-                    ✨ Siap nonton video / movie / streaming dengan resolusi maksimal tanpa buffering!
-
-                    ${res.output}
-                """.trimIndent()
-                return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
+                val res = privEngine.runBest(netEngine.generateTcpSysctlScript("bbr", 1500), timeoutMs = 25_000L)
+                val out = buildString {
+                    appendLine("┌──────────────────────────────────────────────────────────┐")
+                    appendLine("│      🎬 STREAMING MODE — HASIL NYATA                     │")
+                    appendLine("└──────────────────────────────────────────────────────────┘")
+                    appendLine(" • Jalur eksekusi : ${if (res.viaRoot) "ROOT" else "Shizuku / ADB / shell"}")
+                    appendLine(" • Exit code      : ${res.exitCode}")
+                    appendLine()
+                    appendLine("✓ Yang benar-benar dilakukan: TCP buffer lebih besar + BBR + DNS Cloudflare.")
+                    appendLine("  Codec hardware & HDR TIDAK dipaksa oleh aplikasi — itu dipilih player/YouTube")
+                    appendLine("  sendiri; memaksa decoder dari luar justru bisa bikin video hitam.")
+                    if (!res.success) {
+                        appendLine()
+                        appendLine("✗ Kernel tuning ditolak: ${res.error ?: res.output.take(300)}")
+                        appendLine("  Butuh root atau Shizuku untuk mengubah /proc/sys.")
+                    } else if (res.output.isNotBlank()) {
+                        appendLine()
+                        appendLine("Output:")
+                        appendLine(res.output.take(900))
+                    }
+                }
+                return@withContext CommandResult(output = out.trimEnd(), exitCode = if (res.success) 0 else 1, executionTimeMs = System.currentTimeMillis() - startTime)
             }
 
             "chrome", "chrome-boost", "browser", "browser-boost", "superfast", "web-speed" -> {
+                val privEngine = PrivilegeExecutionEngine.getInstance(context)
                 val netEngine = NetworkOptimizerEngine()
-                val script = netEngine.generateUltraSignalAndStreamingScript()
-                val res = runRootProcess(script, currentDir, startTime)
-                val out = """
-                    ┌──────────────────────────────────────────────────────────┐
-                    │    ⚡ CHROME & BROWSER SUPER FAST ACCELERATOR APPLIED   │
-                    └──────────────────────────────────────────────────────────┘
-                    [✓] Chrome GPU Rasterization (Direct GPU Composition): ENABLED
-                    [✓] HTTP/3 & QUIC Protocol Zero-RTT Handshake: ACTIVE
-                    [✓] Parallel Chunk Downloading (Multi-Thread): ACTIVE
-                    [✓] Android System WebView Hardware Acceleration: 120Hz SMOOTH
-                    [✓] Back-Forward Cache (Instant Page History Load): ON
-                    [✓] Ultra Fast Cloudflare 1.1.1.1 DNS Pre-Fetch: ENGAGED
-                    [✓] /data/local/tmp/chrome-command-line flags: WRITTEN
-
-                    ✨ Google Chrome, Edge, Brave, and WebViews now load pages super fast!
-
-                    ${res.output}
-                """.trimIndent()
-                return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
+                val res = privEngine.runBest(netEngine.generateTcpSysctlScript("bbr", 1500), timeoutMs = 25_000L)
+                val out = buildString {
+                    appendLine("┌──────────────────────────────────────────────────────────┐")
+                    appendLine("│    ⚡ BROWSER SPEED — HASIL NYATA                        │")
+                    appendLine("└──────────────────────────────────────────────────────────┘")
+                    appendLine(" • Jalur eksekusi : ${if (res.viaRoot) "ROOT" else "Shizuku / ADB / shell"}")
+                    appendLine(" • Exit code      : ${res.exitCode}")
+                    appendLine()
+                    appendLine("Yang dipakai: TCP FastOpen + buffer besar + BBR + DNS Cloudflare 1.1.1.1.")
+                    appendLine("Catatan: flag --disable-web-security / GPU fake TIDAK dipasang karena")
+                    appendLine("merusak keamanan browser dan render halaman.")
+                    if (!res.success) {
+                        appendLine()
+                        appendLine("✗ Kernel tuning ditolak: ${res.error ?: res.output.take(300)}")
+                    }
+                }
+                return@withContext CommandResult(output = out.trimEnd(), exitCode = if (res.success) 0 else 1, executionTimeMs = System.currentTimeMillis() - startTime)
             }
 
             "cd" -> {
@@ -609,28 +632,9 @@ class SystemShellEngine(
             }
 
             "signalboost", "sinyal", "netboost", "pingfix", "boost-signal", "booster-sinyal" -> {
-                val netEngine = NetworkOptimizerEngine()
-                val netState = NetworkTweakState(
-                    isSignalBoosterEnabled = true,
-                    is4g5gAggregationBoostEnabled = true,
-                    isWifiAntiJitterEnabled = true,
-                    tcpAlgorithm = "BBR"
-                )
-                val script = netEngine.generateTcpSysctlScript(netState)
-                val res = runRootProcess(script, currentDir, startTime)
-                val out = """
-                    ┌──────────────────────────────────────────────────────────┐
-                    │      📶 ULTRA SIGNAL & LOW-LATENCY NETWORK BOOSTER       │
-                    └──────────────────────────────────────────────────────────┘
-                    [✓] LTE / 4G+ / 5G Radio Signal Amplification & AMR Wideband
-                    [✓] Fast Dormancy & RIL Radio Buffer Boost (Anti-Lag / Zero Jitter)
-                    [✓] Wi-Fi Scan Throttling Sleep Bypass (No Ping Spike in Gaming)
-                    [✓] TCP BBR v2 Ultra-Low Latency Sockets & FastOpen Active
-                    [✓] Cloudflare 1.1.1.1 Gaming DNS Priority Hostname Applied
-
-                    ${res.output}
-                """.trimIndent()
-                return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
+                val privEngine = PrivilegeExecutionEngine.getInstance(context)
+                val res = privEngine.applyPingStabilizer()
+                return@withContext CommandResult(output = res.second, exitCode = if (res.first) 0 else 1, executionTimeMs = System.currentTimeMillis() - startTime)
             }
 
             "mkdir" -> {
@@ -1222,21 +1226,11 @@ class SystemShellEngine(
                         )
                     }
                     sub == "--snap" || sub == "snap" || sub == "photo" || sub == "capture" || primary == "termux-camera-photo" -> {
-                        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                        val dcimFolder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera")
-                        if (!dcimFolder.exists()) dcimFolder.mkdirs()
-                        val photoPath = File(dcimFolder, "INS_IMG_${timestamp}.jpg").absolutePath
                         CommandResult(
-                            output = """
-                                [*] Triggering Optical Sensor Shutter...
-                                [+] Focus Lock: Auto (Phase Detect AF)
-                                [+] Exposure: 1/120s @ ISO 64 (HDR Processed)
-                                [✓] Captured frame saved to: $photoPath
-                            """.trimIndent(),
+                            output = "[*] Menyiapkan kamera untuk mengambil foto asli...",
                             exitCode = 0,
                             executionTimeMs = System.currentTimeMillis() - startTime,
-                            actionType = TerminalActionType.SNAP_CAMERA,
-                            extraData = photoPath
+                            actionType = TerminalActionType.SNAP_CAMERA
                         )
                     }
                     sub == "--switch" || sub == "switch" || sub == "flip" -> {
@@ -1337,14 +1331,14 @@ class SystemShellEngine(
                 val enable = state == "on" || state == "1" || state == "true"
                 return@withContext if (enable) {
                     CommandResult(
-                        output = "[+] Hardware LED Torch ACTIVATED [100% Lumens]",
+                        output = "[*] Permintaan menyalakan senter dikirim ke driver kamera...",
                         exitCode = 0,
                         executionTimeMs = System.currentTimeMillis() - startTime,
                         actionType = TerminalActionType.TRIGGER_TORCH_ON
                     )
                 } else {
                     CommandResult(
-                        output = "[*] Hardware LED Torch DEACTIVATED",
+                        output = "[*] Permintaan mematikan senter dikirim...",
                         exitCode = 0,
                         executionTimeMs = System.currentTimeMillis() - startTime,
                         actionType = TerminalActionType.TRIGGER_TORCH_OFF
@@ -1374,7 +1368,9 @@ class SystemShellEngine(
             }
 
             "ifconfig", "ip" -> {
-                val out = hardwareBridge?.getNetworkInterfaces() ?: "wlan0: inet 192.168.1.108\nrmnet0: inet 10.142.8.21"
+                val out = hardwareBridge?.let { bridge ->
+                    kotlinx.coroutines.runBlocking { bridge.getNetworkInterfaces() }
+                } ?: "Tidak ada data antarmuka jaringan."
                 return@withContext CommandResult(output = out, exitCode = 0, executionTimeMs = 6L)
             }
 
@@ -1935,13 +1931,18 @@ class SystemShellEngine(
         val dir = if (workingDirFile.exists() && workingDirFile.isDirectory) workingDirFile else context.filesDir
 
         val suResult = tryExecuteSu(command, dir)
-        if (suResult != null && (suResult.first == 0 || (!suResult.second.contains("not found") && !suResult.second.contains("Permission Denial")))) {
-            val out = if (suResult.second.isNotEmpty()) suResult.second else "[✓] Root script executed successfully with status 0."
+        // Sukses root hanya sah kalau exit code benar 0 DAN output tidak memuat penolakan.
+        val suDenied = suResult?.second?.let { out ->
+            out.contains("Permission denied") || out.contains("not found") ||
+                out.contains("Permission Denial") || out.contains("incorrect")
+        } ?: false
+        if (suResult != null && suResult.first == 0 && !suDenied) {
+            val out = if (suResult.second.isNotEmpty()) suResult.second else "(script selesai tanpa output)"
             val formatted = """
                 ┌──────────────────────────────────────────────────────────┐
-                │      👑 ROOT SUPERUSER HARDWARE EXECUTION (#)            │
+                │      👑 EKSEKUSI ROOT (su, UID 0)                        │
                 └──────────────────────────────────────────────────────────┘
-                • Mode: Direct SU Root Privileges (100% Penetrated)
+                • Exit code: 0 (terverifikasi)
                 $out
             """.trimIndent()
             return CommandResult(output = formatted, exitCode = 0, executionTimeMs = System.currentTimeMillis() - startTime)
@@ -2008,12 +2009,12 @@ class SystemShellEngine(
 
         val finalOutput = """
             ┌──────────────────────────────────────────────────────────┐
-            │  🚀 UNIVERSAL DUAL-ENGINE: NO-ROOT & ROOT FULL PARITY    │
+            │  🚀 NON-ROOT MODE — LAPORAN JUJUR                        │
             └──────────────────────────────────────────────────────────┘
-            • Execution Bridge : Toybox / Bionic Shell & Java ContentProvider API
-            • Compatibility    : 100% ALL NO-ROOT & ROOT DEVICES (Fully Applied)
+            • Execution Bridge : Toybox shell + ContentResolver API
+            • Secure settings  : hanya jalan bila WRITE_SECURE_SETTINGS sudah di-grant
             $directivesSummary
-            ${if (rawOutput.isNotEmpty() && !rawOutput.contains("not found")) "\n[Output]:\n$rawOutput" else "\n[✓] All script tweaks & performance parameters active and locked."}
+            ${if (rawOutput.isNotEmpty() && !rawOutput.contains("not found")) "\n[Output]:\n$rawOutput" else "\n[!] Tidak ada perintah tambahan yang bisa dijalankan tanpa root/ADB."}
         """.trimIndent()
 
         return CommandResult(

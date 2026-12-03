@@ -671,6 +671,65 @@ class PrivilegeExecutionEngine private constructor(private val context: Context)
         Pair(ok, report)
     }
 
+    /** Ping stabilizer: jalankan lewat jalur privilege yang ada, lalu baca ulang hasilnya. */
+    suspend fun applyPingStabilizer(): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val netEngine = NetworkOptimizerEngine()
+        val state = NetworkTweakState(
+            isSignalBoosterEnabled = true,
+            is4g5gAggregationBoostEnabled = true,
+            isWifiAntiJitterEnabled = true,
+            tcpAlgorithm = "bbr"
+        )
+        val script = netEngine.generateTcpSysctlScript(state)
+        val res = runBest(script, timeoutMs = 25_000L)
+
+        val sampleHost = "1.1.1.1"
+        val samples = mutableListOf<Long>()
+        repeat(6) {
+            val ms = netEngine.pingHost(sampleHost, port = 443, timeoutMs = 1500)
+            if (ms >= 0) samples += ms
+        }
+        val avg = if (samples.isNotEmpty()) samples.average().toLong() else -1L
+        val jitter = if (samples.size > 1) {
+            var total = 0L
+            for (i in 1 until samples.size) total += kotlin.math.abs(samples[i] - samples[i - 1])
+            total / (samples.size - 1)
+        } else 0L
+        val lossPercent = ((6 - samples.size) * 100) / 6
+
+        val report = buildString {
+            appendLine("┌──────────────────────────────────────────────────────────┐")
+            appendLine("│   📉 PING & LATENCY STABILIZER — LAPORAN NYATA           │")
+            appendLine("└──────────────────────────────────────────────────────────┘")
+            appendLine(" • Jalur eksekusi    : ${if (res.viaRoot) "ROOT (UID 0)" else "Shizuku / ADB / shell"}")
+            appendLine(" • Exit code         : ${res.exitCode}")
+            appendLine()
+            if (res.success) {
+                appendLine("✓ Kernel TCP tuning dieksekusi tanpa error:")
+                res.output.lines().filter { it.isNotBlank() }.take(12).forEach { appendLine("   • ${it.trim()}") }
+            } else {
+                appendLine("✗ Kernel TCP/sysctl TIDAK bisa diubah:")
+                appendLine("   • ${res.error ?: res.output.take(300).ifBlank { "exit ${res.exitCode}" }}")
+                appendLine()
+                appendLine("Tanpa root, kernel networking (/proc/sys) memang read-only untuk app biasa.")
+                appendLine("Aktifkan Shizuku/ADB lalu ulangi; DNS privat & pengaturan Wi-Fi tetap bisa jalan.")
+            }
+            appendLine()
+            appendLine("Uji ping nyata ke $sampleHost (6 percobaan TCP:443):")
+            appendLine("   • Rata-rata : ${if (avg >= 0) "$avg ms" else "tidak terjangkau"}")
+            appendLine("   • Jitter    : $jitter ms")
+            appendLine("   • Loss      : $lossPercent%")
+            appendLine()
+            appendLine("Catatan jujur: tidak ada aplikasi yang bisa memaksa sinyal operator jadi lebih kuat.")
+            appendLine("Yang benar-benar berpengaruh: radio tidak tidur, DNS lokal tercepat, dan TCP tanpa bloat.")
+        }
+        Pair(res.success, report.toString().trimEnd())
+    }
+
+    /** Variasi blocking dari applyRealFpsUnlock agar bisa dipanggil dari engine non-suspend. */
+    fun applyRealFpsUnlockBlocking(targetHz: Int): Pair<Boolean, String> =
+        kotlinx.coroutines.runBlocking { applyRealFpsUnlock(targetHz) }
+
     suspend fun applyRealFpsUnlock(targetHz: Int): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val hzStr = "$targetHz.0"
         val applied = mutableListOf<String>()
