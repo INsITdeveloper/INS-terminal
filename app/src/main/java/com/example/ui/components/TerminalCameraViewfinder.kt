@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +72,16 @@ fun TerminalCameraViewfinder(
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // Saat preview ditutup, lepaskan kamera supaya senter & app kamera lain tidak diblokir.
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.cameraBridge.attachImageCapture(null)
+            runCatching {
+                ProcessCameraProvider.getInstance(context).get().unbindAll()
+            }
         }
     }
 

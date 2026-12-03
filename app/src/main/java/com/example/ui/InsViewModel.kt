@@ -606,7 +606,8 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             "cam --preview", "cam --snap", "cam --switch", "cam --info", "cam --close",
             "torch on", "torch off", "vibrate 300", "battery", "sensors", "ifconfig", "ip a",
             "powershell", "wmic", "dir", "uname -a", "df -h", "free -m", "top", "ps aux",
-            "ins net opt", "ins default reset", "ins turbo on", "ins ram clean", "clear"
+            "ins net opt", "ins default reset", "ins turbo on", "ins ram clean",
+            "ins storage grant", "clear"
         )
         val match = candidateCommands.firstOrNull { it.startsWith(current, ignoreCase = true) }
         if (match != null) {
@@ -674,6 +675,25 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
                     sess.copy(history = (sess.history + trimmed).takeLast(50))
                 } else sess
             }
+        }
+
+        // `ins storage grant`: satu perintah untuk membuka layar izin storage
+        // (All files access / SAF) lalu balik lagi. Ini pengganti realistis untuk
+        // "grant semua izin" yang tidak bisa dilakukan sepihak oleh aplikasi.
+        if (trimmed.equals("ins storage grant", ignoreCase = true)) {
+            appendLogToSession(
+                currentSessId,
+                ConsoleEntry(
+                    command = trimmed,
+                    output = "[*] Membuka permintaan akses storage...\n" +
+                        "    • Android 11+ : pilih folder di dialog SAF atau izinkan All files access.\n" +
+                        "    • Android ≤10 : cukup izinkan Storage di dialog izin.",
+                    executionTimeMs = 1L
+                )
+            )
+            requestStoragePermission()
+            _isCommandRunning.value = false
+            return
         }
 
         val primary = trimmed.substringBefore(' ').lowercase(Locale.ROOT)
@@ -1414,10 +1434,26 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             settingsPersistence.saveDisplayState(_displayState.value)
             settingsPersistence.savePerformanceState(_perfState.value)
             ensurePersistentBoosterRunning()
-            val script = dispEngine.generateDisplayTweaksScript(_displayState.value)
-            shellEngine.runRootProcess(script, "/storage/emulated/0", System.currentTimeMillis())
-            _telemetryState.update { it.copy(activeFps = 120, maxDisplayRefreshRateHz = 120) }
-            logSystemAction("🎮 [GAME GRAPHIC & EXTREME FPS UNLOCKER ACTIVE]\n• Profile: ${_displayState.value.gameGraphicProfile}\n• Extreme 90/120 FPS & Ultra HD / HDR Settings Unlocked\n• MIUI Joyose / Samsung GOS / OEM Frame Limiter Bypassed\n• System Game Driver & Updatable Driver Forced\n• Anti-Lag Triple Buffering & Frame Pacing Active")
+            // Batas hardware dulu: jangan pernah "unlock" ke angka yang tidak didukung panel.
+            val ctx = getApplication<Application>()
+            val caps = dispEngine.checkDisplayCapabilities(ctx)
+            val targetHz = dispEngine.clampToSupported(ctx, _displayState.value.refreshRateHz)
+            val privRes = privilegeEngine.applyRealFpsUnlock(targetHz)
+            val boost = gameBoostEngine.applyGameBoost(_gameBoostTarget.value.ifBlank { null })
+            _telemetryState.update {
+                it.copy(activeFps = targetHz, maxDisplayRefreshRateHz = caps.maxHardwareRefreshRate)
+            }
+            logSystemAction(
+                buildString {
+                    appendLine("🎮 GAME GRAPHIC & FPS — HASIL NYATA")
+                    appendLine("• Panel: ${caps.supportedRefreshRates.joinToString(",") { "${it}Hz" }} (maks ${caps.maxHardwareRefreshRate}Hz)")
+                    appendLine("• Target refresh dikunci ke ${targetHz}Hz — tidak bisa melebihi panel")
+                    appendLine()
+                    appendLine(privRes.second)
+                    appendLine()
+                    append(boost.message)
+                }.trimEnd()
+            )
         }
     }
 
@@ -1675,10 +1711,25 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             settingsPersistence.savePerformanceState(_perfState.value)
             settingsPersistence.saveDisplayState(_displayState.value)
             ensurePersistentBoosterRunning()
-            val script = dispEngine.generateDisplayTweaksScript(_displayState.value)
-            shellEngine.runRootProcess(script, "/storage/emulated/0", System.currentTimeMillis())
-            _telemetryState.update { it.copy(activeFps = 120, maxDisplayRefreshRateHz = 120) }
-            logSystemAction("[⚡] Instant Ultra Game Graphics & FPS Booster APPLIED: 4x MSAA Anti-Pecah, Native Render Lock, 120 FPS Unlocked, GPU Turbo, 360Hz Touch, Freed ${freed}MB RAM!")
+            val ctx = getApplication<Application>()
+            val caps = dispEngine.checkDisplayCapabilities(ctx)
+            val targetHz = dispEngine.clampToSupported(ctx, _displayState.value.refreshRateHz)
+            val privRes = privilegeEngine.applyRealFpsUnlock(targetHz)
+            val touchRes = privilegeEngine.applyRealTouchOptimization(_displayState.value.touchSamplingRatioHz)
+            _telemetryState.update {
+                it.copy(activeFps = targetHz, maxDisplayRefreshRateHz = caps.maxHardwareRefreshRate)
+            }
+            logSystemAction(
+                buildString {
+                    appendLine("⚡ INSTANT BOOST — HASIL NYATA")
+                    appendLine("• Cache dibersihkan: ${freed}MB")
+                    appendLine("• Refresh rate: dikunci ke ${targetHz}Hz (panel maks ${caps.maxHardwareRefreshRate}Hz)")
+                    appendLine()
+                    appendLine(privRes.second)
+                    appendLine()
+                    append(touchRes.second)
+                }.trimEnd()
+            )
         }
     }
 
@@ -1963,17 +2014,19 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setRefreshRate(hz: Int) {
-        _displayState.update { it.copy(refreshRateHz = hz, fpsUnlockerTargetHz = hz) }
-        _telemetryState.update { it.copy(activeFps = hz, maxDisplayRefreshRateHz = hz) }
-        _perfState.update { it.copy(estimatedFps = hz, isFpsLockBypassActive = true) }
+        val ctx = getApplication<Application>()
+        val caps = dispEngine.checkDisplayCapabilities(ctx)
+        val actualHz = dispEngine.clampToSupported(ctx, hz)
+        _displayState.update { it.copy(refreshRateHz = actualHz, fpsUnlockerTargetHz = actualHz) }
+        _telemetryState.update { it.copy(activeFps = actualHz, maxDisplayRefreshRateHz = caps.maxHardwareRefreshRate) }
+        _perfState.update { it.copy(estimatedFps = actualHz, isFpsLockBypassActive = true) }
         settingsPersistence.saveDisplayState(_displayState.value)
         settingsPersistence.savePerformanceState(_perfState.value)
         ensurePersistentBoosterRunning()
         viewModelScope.launch(Dispatchers.IO) {
-            val privRes = privilegeEngine.applyRealFpsUnlock(hz)
-            val script = dispEngine.generateDisplayTweaksScript(_displayState.value)
-            shellEngine.runRootProcess(script, "/storage/emulated/0", System.currentTimeMillis())
-            logSystemAction(privRes.second)
+            val privRes = privilegeEngine.applyRealFpsUnlock(actualHz)
+            val note = if (actualHz < hz) "\n⚠️  ${hz}Hz tidak didukung panel — dikunci ke ${actualHz}Hz." else ""
+            logSystemAction(privRes.second + note)
         }
     }
 
@@ -1990,7 +2043,8 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
             val caps = dispEngine.checkDisplayCapabilities(context)
             _displayCaps.value = caps
 
-            val desiredHz = targetHz ?: if (caps.maxHardwareRefreshRate > 60) caps.maxHardwareRefreshRate else 120
+            val requestedHz = targetHz ?: caps.maxHardwareRefreshRate
+            val desiredHz = dispEngine.clampToSupported(context, requestedHz)
             val privRes = privilegeEngine.applyRealFpsUnlock(desiredHz)
             val result = dispEngine.unlockFps(context, desiredHz)
             _fpsUnlockResult.value = result
