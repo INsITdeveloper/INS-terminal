@@ -88,6 +88,9 @@ dependencies {
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
   implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+  // Interpreter JavaScript NYATA (bukan emulator/pura-pura). Dipakai `node`,
+  // `nodejs`, dan `js` di terminal saat HP tidak punya binary node.
+  implementation("app.cash.quickjs:quickjs-android:0.9.2")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
   implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
   implementation("androidx.fragment:fragment-ktx:1.8.6")

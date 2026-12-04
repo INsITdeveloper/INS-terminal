@@ -53,6 +53,7 @@ class SystemShellEngine(
     private val cameraBridge: CameraBridgeEngine? = null
 ) {
     private val jsRuntimeEngine by lazy { HeadlessJsRuntimeEngine(context) }
+    private val quickJsRunner by lazy { QuickJsNodeRunner(context) }
 
     init {
 
@@ -1588,33 +1589,42 @@ class SystemShellEngine(
         val firstToken = tokens.firstOrNull() ?: ""
 
         if (firstToken.isEmpty() || firstToken == "-v" || firstToken == "--version") {
-            return CommandResult(
-                output = "v22.12.0 (V8 12.8.374.38-node.19 | Linux Android 16 POSIX Termux Bridge)",
-                exitCode = 0,
-                executionTimeMs = 1L
-            )
+            val sysNode = QuickJsNodeRunner.findSystemNode()
+            val label = if (sysNode != null) {
+                "node (sistem): $sysNode"
+            } else {
+                "INS JavaScript runtime (QuickJS) — bukan Node.js.\n" +
+                    "Tidak ada binary node di perangkat ini, jadi script dijalankan dengan interpreter JS bawaan.\n" +
+                    "Tersedia: console.*, process.*, ins.readFile/writeFile/list/exists/remove/httpGet.\n" +
+                    "Tidak tersedia: require(), npm, fs, node:*, fetch."
+            }
+            return CommandResult(output = label, exitCode = 0, executionTimeMs = 1L)
         }
 
         if (firstToken == "-e" || firstToken == "--eval") {
             val codeToEval = tokens.drop(1).joinToString(" ").removeSurrounding("\"").removeSurrounding("'")
-            val outputList = jsRuntimeEngine.executeScript(codeToEval, "eval.js", currentDir, 10000L)
+            val res = quickJsRunner.runSource(codeToEval, "eval.js", currentDir)
             return CommandResult(
-                output = outputList.joinToString("\n"),
-                exitCode = 0,
+                output = if (res.output.isBlank()) "[selesai tanpa output]" else res.output,
+                exitCode = res.exitCode,
                 executionTimeMs = System.currentTimeMillis() - startTime
             )
         }
 
-        val targetFile = StorageAccessEngine.resolvePath(firstToken, currentDir, context)
+        // Lewati flag node (mis. `node --experimental-x file.js`) dan ambil file pertama.
+        val fileToken = tokens.firstOrNull { t ->
+            !t.startsWith("-") && (t.endsWith(".js") || t.endsWith(".mjs") || t.endsWith(".cjs"))
+        } ?: firstToken
+        val scriptArgs = tokens.dropWhile { it != fileToken }.drop(1)
+        val targetFile = StorageAccessEngine.resolvePath(fileToken, currentDir, context)
         if (!targetFile.exists() || !targetFile.isFile) {
             return CommandResult(
-                output = "node: cannot find module '$firstToken' at ${targetFile.absolutePath}",
+                output = "node: cannot find module '$fileToken' at ${targetFile.absolutePath}\n" +
+                    "Pakai path lengkap, mis.: node /storage/emulated/0/AOPtimize/script.js",
                 exitCode = 1,
                 executionTimeMs = 2L
             )
         }
-
-        val scriptArgs = tokens.drop(1)
 
         val nodeBinCandidates = listOf(
             "/data/data/com.termux/files/usr/bin/node",
@@ -1675,16 +1685,10 @@ class SystemShellEngine(
             )
         }
 
-        val logs = jsRuntimeEngine.executeScript(
-            code = fileContent,
-            fileName = targetFile.name,
-            currentDir = targetFile.parentFile?.absolutePath ?: currentDir,
-            timeoutMs = 15000L
-        )
-
+        val res = quickJsRunner.runFile(targetFile, scriptArgs)
         return CommandResult(
-            output = logs.joinToString("\n"),
-            exitCode = 0,
+            output = if (res.output.isBlank()) "[selesai tanpa output]" else res.output,
+            exitCode = res.exitCode,
             executionTimeMs = System.currentTimeMillis() - startTime
         )
     }

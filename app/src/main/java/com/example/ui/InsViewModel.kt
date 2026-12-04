@@ -647,6 +647,9 @@ class InsViewModel(application: Application) : AndroidViewModel(application) {
         "puppeteer", "playwright", "powershell", "pwsh", "wmic",
         "tmpfiles", "upload", "upload-tmpfiles",
         "nano", "vim", "vi", "edit", "micro", "code",
+        // node/nodejs WAJIB masuk sini. Kalau tidak, perintah dilempar ke /system/bin/sh
+        // yang tidak punya binary node -> "inaccessible or not found" (exit 127).
+        "node", "nodejs", "npm", "npx",
         "js", "audiofix", "audioroute", "fix-audio", "fix-mic", "fix-speaker",
         "sound-separate", "split-sound", "bt-split",
         "imgview", "image", "view-image", "media", "video", "playvideo", "view-video",
