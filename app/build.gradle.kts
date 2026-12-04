@@ -65,6 +65,13 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
+  packaging {
+    jniLibs {
+      // Busybox kita dipaketkan sebagai .so supaya ikut diekstrak ke nativeLibraryDir.
+      useLegacyPackaging = true
+    }
+  }
+
   buildFeatures {
     compose = true
     buildConfig = true

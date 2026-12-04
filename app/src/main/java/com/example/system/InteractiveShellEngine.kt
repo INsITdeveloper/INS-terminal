@@ -131,17 +131,28 @@ class InteractiveShellEngine(private val context: Context) {
         val args = if (setsid != null) listOf(setsid, "-w") + baseArgs else baseArgs
         pidGroupCapable = setsid != null
 
+        // ── Linux environment (busybox bawaan APK) ──
+        // Disiapkan SEBELUM shell dibuat supaya symlink & izin exec sudah siap.
+        val linuxReady = runCatching { InsLinuxEnv.ensure(context) }.getOrDefault(false)
+
         val env = HashMap<String, String>()
         env["PATH"] = buildString {
+            // bin busybox kita paling depan: awk/sed/curl/ssh/tar/... menang atas toybox.
+            if (linuxReady) append(InsLinuxEnv.binDir(context).absolutePath).append(':')
             append("/system/bin:/system/xbin:/vendor/bin:/product/bin")
             append(":/data/adb/ksu/bin:/data/adb/ap/bin:/data/local/bin:/data/local/xbin")
             append(":/data/data/com.termux/files/usr/bin")
         }
-        env["HOME"] = if (rootMode) "/data/adb" else context.filesDir.absolutePath
+        env["HOME"] = if (rootMode) "/data/adb"
+            else if (linuxReady) InsLinuxEnv.home(context).absolutePath
+            else context.filesDir.absolutePath
         env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
         env["LANG"] = "en_US.UTF-8"
         env["LC_ALL"] = "C"
-        env["TMPDIR"] = context.cacheDir.absolutePath
+        env["TMPDIR"] = if (linuxReady) InsLinuxEnv.tmpDir(context).absolutePath else context.cacheDir.absolutePath
+        env["SHELL"] = if (linuxReady) File(InsLinuxEnv.binDir(context), "sh").absolutePath else findSystemShell()
+        env["INS_LINUX_ENV"] = if (linuxReady) "1" else "0"
         env["PS1"] = ""
         env["ENV"] = ""
 
@@ -204,6 +215,7 @@ class InteractiveShellEngine(private val context: Context) {
             appendLine("Shell interaktif aktif — mode $modeText")
             appendLine("PID shell: ${if (shellPid > 0) shellPid else "tidak diketahui"}")
             appendLine("Shell: ${baseArgs.last()}  |  Ctrl+C: ${if (pidGroupCapable) "mematikan proses grup" else "terbatas"}")
+            appendLine("Linux env: ${if (linuxReady) "busybox aktif (awk, sed, curl, ssh, tar, ...)" else "tidak tersedia untuk ABI perangkat ini"}")
             appendLine()
             appendLine("Semua perintah shell asli sekarang jalan: pipe (|), redirect (> >>), globbing (*),")
             appendLine("variabel, &&/||, for/while, fungsi, serta cd yang menetap antar perintah.")

@@ -402,6 +402,60 @@ class SystemShellEngine(
                 }
             }
 
+            "ins" -> {
+                val sub = if (tokens.size > 1) tokens[1].lowercase(Locale.ROOT) else "help"
+                when (sub) {
+                    "env", "linux", "shell-env" -> {
+                        val action = if (tokens.size > 2) tokens[2].lowercase(Locale.ROOT) else "status"
+                        val out = when (action) {
+                            "reset", "ulang" -> {
+                                InsLinuxEnv.reset(context)
+                                val ok = InsLinuxEnv.ensure(context, force = true)
+                                if (ok) "Linux environment dipasang ulang.\n\n" + InsLinuxEnv.summary(context)
+                                else "Gagal memasang ulang. ABI perangkat: ${Build.SUPPORTED_ABIS.joinToString()}"
+                            }
+                            else -> InsLinuxEnv.summary(context)
+                        }
+                        return@withContext CommandResult(out, 0, System.currentTimeMillis() - startTime)
+                    }
+                    "pkg", "package" -> {
+                        val arg = tokens.getOrNull(2) ?: ""
+                        val out = buildString {
+                            appendLine("ins pkg — paket tambahan TIDAK dibundel di APK")
+                            appendLine()
+                            appendLine("APK ini sudah membawa: busybox statis (~380 applet: awk, sed, curl,")
+                            appendLine("wget, ssh, tar, gzip, xz, nano, vi, top, ps, df, free, ping, dig, nc,")
+                            appendLine("base64, sha256sum, find, grep, sed, awk, diff, patch, ...).")
+                            appendLine()
+                            appendLine("Yang TIDAK bisa dibundel (harus diunduh, ukurannya puluhan MB dan")
+                            appendLine("bergantung pada cara Termux mem-patch Android):")
+                            appendLine("  • node / python3 / php / ruby / gcc")
+                            appendLine()
+                            appendLine("Cara paling andal: install Termux (F-Droid), lalu di Termux:")
+                            appendLine("  pkg update && pkg install nodejs")
+                            appendLine("App ini otomatis memakai /data/data/com.termux/files/usr/bin/node")
+                            appendLine("lebih dulu sebelum memakai runtime JS bawaan.")
+                            if (arg == "node") {
+                                appendLine()
+                                appendLine("Catatan: setelah node Termux terpasang, jalankan ulang perintah")
+                                appendLine("  node /storage/emulated/0/AOPtimize/Netflix2.js --country JP")
+                            }
+                        }
+                        return@withContext CommandResult(out, 0, System.currentTimeMillis() - startTime)
+                    }
+                    else -> {
+                        val out = """
+                            ins — utilitas INS Terminal
+                              ins env            status Linux environment (busybox)
+                              ins env reset      pasang ulang environment
+                              ins pkg [nama]     info paket tambahan (node/python)
+                              ins storage grant  minta akses semua file
+                        """.trimIndent()
+                        return@withContext CommandResult(out, 0, System.currentTimeMillis() - startTime)
+                    }
+                }
+            }
+
             "nonroot", "shizuku", "adb-grant", "privilege", "bridge" -> {
                 val privEngine = PrivilegeExecutionEngine.getInstance(context)
                 val status = privEngine.getPrivilegeStatus()
